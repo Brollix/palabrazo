@@ -159,7 +159,7 @@
   // ---- room options
   // Allowed values for each option. DEFAULTS is used when one is missing or invalid.
   const OPTIONS = {
-    rack: [5, 6, 7, 8, 9],
+    rack: [5, 7, 9],
     win: ['classic', 'target', 'rounds'],
     target: [100, 150, 200, 250, 300],
     rounds: [5, 8, 10, 15],
