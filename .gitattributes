@@ -1,0 +1,4 @@
+* text=auto eol=lf
+*.gz binary
+*.png binary
+dict/source/* linguist-vendored -text

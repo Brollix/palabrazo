@@ -1,0 +1,15 @@
+{
+  "name": "palabrazo",
+  "version": "1.0.0",
+  "description": "Online multiplayer word game in Spanish, on an endless board",
+  "main": "server.js",
+  "private": true,
+  "scripts": {
+    "start": "node server.js",
+    "test": "node --test \"test/*.test.js\"",
+    "build:dict": "node tools/build-dict.js"
+  },
+  "engines": {
+    "node": "22.x"
+  }
+}
