@@ -297,14 +297,12 @@ const CFG_UI = [
   { k: 'turnTime', label: 'Tiempo por turno', fmt: (v) => (v ? (v % 60 ? v + ' s' : v / 60 + ' min') : 'Sin límite') },
   { k: 'blanks', label: 'Comodines', fmt: (v, c, n) => (v ? `${{ 2: 'Normal', 4: 'Muchos' }[v]} (${Game.bagCounts({ ...c, blanks: v }, n)['?']})` : 'Ninguno') },
   { k: 'bingo', label: 'Premio por usar todas las fichas', fmt: (v) => (v ? '+' + v : 'Sin premio') },
-  { k: 'premiums', label: 'Casillas de premio (L×2, P×3…)', fmt: (v) => (v ? 'Sí' : 'No') },
   { k: 'dict', label: 'Diccionario', opts: { strict: 'Estricto', warn: 'Solo avisa', off: 'Sin diccionario' }, hint: (c) => DICT_TXT[c.dict] },
-  { k: 'challenges', label: 'Se pueden rechazar jugadas', fmt: (v) => (v ? 'Sí' : 'No'), hint: (c) => (c.challenges ? 'Con dos jugadores se rechaza directo. Con más, se vota: hacen falta 2/3 de los demás, sin contar a quien jugó.' : '') },
 ];
 const DICT_TXT = {
   strict: 'Solo se pueden jugar palabras que estén en el diccionario (conjugaciones incluidas).',
-  warn: 'Marca las palabras que no encuentra, pero deja jugarlas.',
-  off: 'No revisa nada: deciden ustedes.',
+  warn: 'Marca las palabras que no encuentra, pero deja jugarlas. Los demás pueden rechazar la jugada.',
+  off: 'No revisa nada: deciden ustedes, rechazando jugadas.',
 };
 function winText(c) {
   if (Game.winMode(c) === 'target') return `Gana el primero que llega a <b>${c.target}</b> puntos`;
@@ -906,7 +904,7 @@ function renderGoal() {
     <li><b>${winText(c)}.</b> ${g.status === 'playing' ? lead : ''}</li>
     <li>Siempre termina cuando <b>la bolsa está vacía y alguien usa todas sus fichas</b>: suma lo que les quedó a los demás, y cada uno lo resta.${g.bag > 0 ? ` Ahora quedan ${g.bag} en la bolsa.` : ` En el atril: ${g.players.map((p) => `${esc(p.name)} ${p.tiles}`).join(' · ')}.`}</li>
     <li>También termina con <b>${g.scorelessLimit} turnos seguidos sin puntos</b> (pasar, cambiar, jugadas rechazadas${c.turnTime ? ' o tiempo agotado' : ''}): cada uno resta lo que tiene en el atril.${g.scoreless ? ` Van ${g.scoreless}.` : ''}${noPen}</li>
-    <li class="muted">${g.players.length} jugadores · atril de ${c.rack} · ${c.turnTime ? `${c.turnTime >= 60 ? c.turnTime / 60 + ' min' : c.turnTime + ' s'} por turno` : 'sin límite de tiempo'}${c.premiums ? '' : ' · sin casillas de premio'}${{ strict: ' · diccionario estricto', warn: ' · el diccionario solo avisa' }[c.dict] || ' · sin diccionario'}${c.challenges ? (g.players.length > 2 ? ' · rechazos por votación (2/3)' : '') : ' · sin rechazos'}</li>
+    <li class="muted">${g.players.length} jugadores · atril de ${c.rack} · ${c.turnTime ? `${c.turnTime >= 60 ? c.turnTime / 60 + ' min' : c.turnTime + ' s'} por turno` : 'sin límite de tiempo'}${{ strict: ' · diccionario estricto', warn: ' · el diccionario solo avisa' }[c.dict] || ' · sin diccionario'}${Game.canReject(c) ? (g.players.length > 2 ? ' · rechazos por votación (2/3)' : ' · se pueden rechazar jugadas') : ''}</li>
   </ul>`;
 }
 
@@ -1263,12 +1261,12 @@ async function doPlay() {
   const bad = badWords(ev), mode = dictMode();
   if (bad.length && mode === 'strict') return toast(`${bad.join(', ')} no está${bad.length > 1 ? 'n' : ''} en el diccionario.`);
   if (bad.length) {
-    const ok = await modal(`${badText(bad)}. ¿La jugás igual?${S.g.config.challenges ? ' Te la pueden rechazar.' : ''}`,
+    const ok = await modal(`${badText(bad)}. ¿La jugás igual? Te la pueden rechazar.`,
       [{ label: 'Revisar', value: false }, { label: `Jugar igual · ${ev.score} pts`, value: true, cls: 'primary' }]);
     if (!ok || !myTurn()) return;
   }
   const cross = ev.words.filter((w) => !w.main).map((w) => w.word);
-  if (mode === 'off' && cross.length && S.g.config.challenges) {
+  if (mode === 'off' && cross.length) {
     const others = S.g.players.filter((_, i) => i !== S.g.you);
     const who = others.length === 1 ? esc(others[0].name) + ' puede' : 'los demás pueden votar';
     const main = ev.words.filter((w) => w.main).map((w) => w.word);

@@ -68,7 +68,7 @@
   }
 
   // placements: [{r, c, l, b}]  (b = played with a blank)
-  // opts: { rack, bingo, premiums } taken from the room options
+  // opts: { rack, bingo } taken from the room options. premiums: false scores plain letters (tests).
   function evaluateMove(board, placements, opts) {
     const o = opts || {};
     const rackSize = o.rack || RACK, bingoPts = o.bingo == null ? BINGO : o.bingo, usePrem = o.premiums !== false;
@@ -166,13 +166,11 @@
     turnTime: [0, 60, 120, 180, 300],
     blanks: [0, 2, 4],
     bingo: [0, 25, 50],
-    premiums: [true, false],
     dict: ['strict', 'warn', 'off'],
-    challenges: [true, false],
   };
   const DEFAULTS = {
     rack: 7, target: 150, turnTime: 0,
-    blanks: 2, bingo: 50, premiums: true, dict: 'strict', challenges: true,
+    blanks: 2, bingo: 50, dict: 'strict',
   };
   function normConfig(c, base) {
     const out = {};
@@ -187,13 +185,14 @@
   const LEGACY = { ...normConfig({ dict: 'off' }), win: 'classic' };
   // Rooms are always a race to a score. Games started before that keep their own way to win.
   const winMode = (cfg) => cfg.win || 'target';
-  const moveOpts = (cfg) => ({ rack: cfg.rack, bingo: cfg.bingo, premiums: cfg.premiums });
+  const moveOpts = (cfg) => ({ rack: cfg.rack, bingo: cfg.bingo });
+  // A strict dictionary already decides what is valid. Otherwise the players do, by rejecting moves.
+  const canReject = (cfg) => cfg.dict !== 'strict';
   // Tiles needed for somebody to reach the target, measured with tools/simulate-bag.js. It grows a
   // bit slower than the group, because with more players the fastest one gets there sooner.
-  // Without premium squares the same tiles score less, so it takes more of them.
   function bagTiles(cfg, players) {
     const n = Math.max(2, players);
-    return n * cfg.rack + cfg.target * (cfg.premiums ? 0.25 : 0.4) * n ** 0.85;
+    return n * cfg.rack + cfg.target * 0.25 * n ** 0.85;
   }
   // How many of each letter go in the bag. The blanks option is the count for every 100 tiles.
   function bagCounts(cfg, players = 2) {
@@ -210,6 +209,6 @@
 
   return {
     CENTER, RACK, BINGO, LIMIT, TILES, VALUES, LETTERS, premium, key, cellAt, emptyBoard, isEmptyBoard, inLimit, bounds, fromGrid, evaluateMove,
-    REACTIONS, OPTIONS, DEFAULTS, LEGACY, normConfig, winMode, moveOpts, bagCounts, bagSize, readyNeeded, rejectNeeded,
+    REACTIONS, OPTIONS, DEFAULTS, LEGACY, normConfig, winMode, moveOpts, canReject, bagCounts, bagSize, readyNeeded, rejectNeeded,
   };
 });

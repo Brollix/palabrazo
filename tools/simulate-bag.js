@@ -127,6 +127,6 @@ function report(title, level, players, patch) {
 for (const level of Object.keys(LEVELS)) for (const n of [2, 4, 6, 10]) report('default', level, n, {});
 for (const n of [2, 6]) {
   for (const rack of [5, 9]) report('rack ' + rack, 'casual', n, { rack });
-  for (const level of ['beginner', 'casual']) report('no extras', level, n, { premiums: false, bingo: 0 });
-  report('rack 5, no extras', 'casual', n, { rack: 5, premiums: false, bingo: 0 });
+  for (const level of ['beginner', 'casual']) report('no bonus', level, n, { bingo: 0 });
+  report('rack 5, no bonus', 'casual', n, { rack: 5, bingo: 0 });
 }

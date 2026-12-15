@@ -52,7 +52,6 @@ test('the bag grows with the players and the target score', () => {
     assert.ok(size(n) > n * G.DEFAULTS.rack, `${n} players`);
     for (const t of [100, 150, 200, 250]) assert.ok(size(n, { target: t + 50 }) > size(n, { target: t }), `${n} players, ${t} points`);
   }
-  assert.ok(size(4, { premiums: false }) > size(4));
   assert.equal(size(1), size(2));
 });
 

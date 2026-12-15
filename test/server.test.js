@@ -154,7 +154,7 @@ test('with the dictionary on "warn" the word is played and flagged', async () =>
 });
 
 test('with two players a rejection is immediate', async () => {
-  const room = await srv.game(2);
+  const room = await srv.game(2, { dict: 'warn' });
   const { author } = await openWith(room, true);
   const g = await room.act(1 - author, 'challenge');
   assert.equal(g.http, 200);
@@ -182,6 +182,15 @@ for (const n of [3, 4, 5, 6]) {
     assert.equal(g.turn, (author + 1) % n);
   });
 }
+
+test('with a strict dictionary moves cannot be rejected, whatever the config says', async () => {
+  const room = await srv.game(2, { dict: 'strict', premiums: false, challenges: true });
+  const { author } = await openWith(room, true);
+  const g = await room.get(1 - author);
+  assert.ok(!('premiums' in g.config) && !('challenges' in g.config));
+  assert.equal(g.canChallenge, false);
+  assert.equal((await room.act(1 - author, 'challenge')).http, 400);
+});
 
 test('a vote without enough rejections keeps the move when time runs out', async () => {
   const quick = await startServer({ VOTE_MS: String(VOTE_MS) });

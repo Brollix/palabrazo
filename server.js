@@ -474,7 +474,7 @@ function pass(game, p, why) {
 const VOTE_MS = +process.env.VOTE_MS || 60000;
 function challenge(game, p) {
   const lm = game.lastMove;
-  if (!cfg(game).challenges) fail('En esta sala no se pueden rechazar jugadas.');
+  if (!G.canReject(cfg(game))) fail('Con el diccionario estricto no se rechazan jugadas.');
   if (!lm || lm.player === p) fail('No hay jugada para rechazar.');
   if (lm.upheld) fail('Esa jugada ya se votó y quedó.');
   if (game.players.length === 2) return reject(game, `${game.players[p].name} rechazó`);
@@ -624,7 +624,7 @@ function view(game, p, token) {
     lastMove: lm ? { player: lm.player, words: lm.words, cross: lm.cross || [], unknown: lm.unknown || [], score: lm.score, upheld: !!lm.upheld } : null,
     vote: game.vote ? { by: game.vote.by, votes: game.vote.votes, needed: G.rejectNeeded(game.players.length) } : null,
     scoreless: game.scoreless, scorelessLimit: scorelessLimit(game),
-    canChallenge: p >= 0 && c.challenges && !!lm && lm.player !== p && !game.vote && !lm.upheld &&
+    canChallenge: p >= 0 && G.canReject(c) && !!lm && lm.player !== p && !game.vote && !lm.upheld &&
       (game.config ? game.status !== 'lobby' : game.status === 'finished' || game.turn === p),
     winner: game.winner, winners: game.winners || (game.winner >= 0 ? [game.winner] : []), endReason: game.endReason || null, next: game.next,
   };
