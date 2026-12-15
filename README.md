@@ -64,7 +64,8 @@ public/app.js        Web client
 dict/                Word list and the files it is built from
 tools/build-dict.js  Builds the word list
 test/                Tests (Node's built-in test runner)
-deploy.ps1           Deploys to Google Cloud Run
+deploy.ps1           First deploy to Google Cloud Run
+.github/workflows/   Tests and deploys every push to main
 ```
 
 The server checks every move with the same rules the browser uses for its preview. Clients poll for changes every two seconds, and each player is identified by a secret token kept in their browser.
@@ -103,3 +104,15 @@ With the [gcloud CLI](https://cloud.google.com/sdk/docs/install) signed in and b
 ```
 
 The script creates a storage bucket for the games and deploys a single public instance. Keep it at one instance, since running games live in memory.
+
+### Deploy on every push
+
+After that first deploy, `.github/workflows/deploy.yml` runs the tests on every push to `main` and deploys if they pass. It signs in with [Workload Identity Federation](https://github.com/google-github-actions/auth), so there are no keys to store. It needs three repository secrets:
+
+| Secret | Value |
+| --- | --- |
+| `GCP_PROJECT` | Project ID |
+| `GCP_SERVICE_ACCOUNT` | Email of the service account that deploys |
+| `GCP_IDENTITY_PROVIDER` | Full name of the workload identity provider |
+
+The service account needs the Cloud Run Source Developer and Service Usage Consumer roles on the project, and Service Account User on the account the service runs as.

@@ -4,3 +4,5 @@ node_modules/
 test/
 docs/
 *.md
+.github/
+gha-creds-*.json
