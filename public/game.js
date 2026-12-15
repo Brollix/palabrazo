@@ -163,7 +163,7 @@
   const OPTIONS = {
     rack: [5, 7, 9],
     target: [100, 150, 200, 250, 300],
-    turnTime: [0, 60, 120, 180, 300],
+    turnTime: [0, 30, 45, 60],
     blanks: [0, 2, 4],
     bingo: [0, 25, 50],
     dict: ['strict', 'warn', 'off'],

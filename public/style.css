@@ -25,7 +25,6 @@ button { font: inherit; }
 a { color: var(--accent); }
 
 .top { display: flex; align-items: center; justify-content: space-between; padding: 10px 16px; }
-.brand { font-family: Georgia, "Times New Roman", serif; font-weight: 700; font-size: 22px; color: var(--frame); text-decoration: none; letter-spacing: .5px; }
 .net { font-size: 13px; color: var(--warn); }
 
 main { max-width: 1100px; margin: 0 auto; padding: 0 10px 40px; }
@@ -35,9 +34,12 @@ main { max-width: 1100px; margin: 0 auto; padding: 0 10px 40px; }
 .hero { max-width: 460px; margin: 30px auto 14px; text-align: center; }
 .hero h1 { font-family: Georgia, serif; font-size: 40px; margin: 4px 0; color: var(--frame); }
 .sub { color: var(--muted); margin-top: 0; }
-#home .card:not(.hero) { max-width: 460px; margin-left: auto; margin-right: auto; }
+#home .card { max-width: 460px; margin-left: auto; margin-right: auto; }
 .rules ul { padding-left: 18px; margin: 8px 0 0; font-size: 14.5px; }
 .rules li { margin-bottom: 6px; }
+.rules .rule-grid { list-style: none; padding: 0; margin-top: 10px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(230px, 100%), 1fr)); gap: 12px 20px; line-height: 1.35; }
+.rule-grid li { margin: 0; }
+.rule-grid li > b:first-child { display: block; color: var(--frame); }
 .rules summary { cursor: pointer; font-weight: 600; color: var(--frame); }
 
 .field { display: block; text-align: left; font-size: 14px; color: var(--muted); margin: 14px 0; }
@@ -65,8 +67,8 @@ main { max-width: 1100px; margin: 0 auto; padding: 0 10px 40px; }
 .layout > * { width: 100%; max-width: var(--board); min-width: 0; }
 .a-turn { grid-area: turn; } .a-board { grid-area: board; } .a-play { grid-area: play; } .a-side { grid-area: side; }
 @media (min-width: 900px) {
-  :root { --board: max(420px, min(calc(100vh - 110px), calc(100vw - var(--dock) - var(--side) - 48px))); }
-  @supports (height: 100dvh) { :root { --board: max(420px, min(calc(100dvh - 110px), calc(100vw - var(--dock) - var(--side) - 48px))); } }
+  :root { --board: max(420px, min(calc(100vh - var(--top) - 66px), calc(100vw - var(--dock) - var(--side) - 48px))); }
+  @supports (height: 100dvh) { :root { --board: max(420px, min(calc(100dvh - var(--top) - 66px), calc(100vw - var(--dock) - var(--side) - 48px))); } }
   .layout { grid-template-columns: var(--board) var(--side); grid-template-rows: auto auto 1fr; grid-template-areas: "board turn" "board play" "board side"; justify-content: center; align-items: start; column-gap: 22px; }
   .layout > * { max-width: none; }
 }
@@ -301,7 +303,7 @@ main:has(#game:not([hidden])) { max-width: none; }
 .player.off .name { color: var(--muted); }
 
 /* ---------------------------------------------------------------- desktop: every screen fits without scrolling the page */
-/* Only what unfolds (the rules at home) may make the page longer. Long lists scroll inside their card. */
+/* Long lists scroll inside their card. */
 @media (min-width: 900px) {
   :root { --top: 44px; --room: calc(100vh - var(--top) - 10px); }
   @supports (height: 100dvh) { :root { --room: calc(100dvh - var(--top) - 10px); } }
@@ -312,9 +314,10 @@ main:has(#game:not([hidden])) { max-width: none; }
   /* home */
   .hero { margin-top: 8px; }
   .games { max-height: 170px; overflow-y: auto; }
-  #home:has(#myGamesCard:not([hidden])) { display: grid; grid-template-columns: 460px 380px; grid-template-rows: auto 1fr; gap: 0 14px; justify-content: center; align-items: start; padding-top: 8px; }
-  #home:has(#myGamesCard:not([hidden])) .card { width: 100%; margin: 0 0 12px; }
-  #home:has(#myGamesCard:not([hidden])) .hero { grid-row: 1 / 3; }
+  #home:not([hidden]) { display: grid; grid-template-columns: clamp(360px, 36vw, 460px) minmax(0, 840px); grid-template-rows: auto 1fr; gap: 12px 14px; justify-content: center; align-items: start; padding: 0 14px; }
+  #home .card { width: 100%; max-width: none; margin: 0; }
+  #home .rules { grid-area: 1 / 2 / 3 / 3; max-height: var(--room); overflow-y: auto; }
+  #home .games { max-height: max(60px, calc(var(--room) - 520px)); }
 
   /* room */
   .lobby { height: var(--room); margin: 0 auto; grid-template-columns: 1fr 1.15fr; grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "main cfg" "chat cfg"; align-items: stretch; }
@@ -359,19 +362,23 @@ main:has(#game:not([hidden])) { max-width: none; }
 }
 /* wide: the room has a column for the chat */
 @media (min-width: 1280px) {
-  .lobby { max-width: 1240px; grid-template-columns: 1fr 1.15fr var(--chat-w); grid-template-rows: minmax(0, 1fr); grid-template-areas: "main cfg chat"; }
+  .lobby { max-width: 1240px; grid-template-columns: 1fr 1.15fr var(--chat-w); height: auto; grid-template-rows: fit-content(var(--room)); grid-template-areas: "main cfg chat"; }
+  /* the settings give the height; the other two columns match it and scroll inside */
+  .l-main, #chatLobby { height: 0; min-height: 100%; }
+  .l-main .card:last-child { flex: 1 1 auto; margin: 0; }
+  .l-cfg .card { height: 100%; }
   :root { --chat-w: 300px; }
   :root.chat-big { --chat-w: 420px; }
   #chatLobby .chat { height: 100%; }
 }
 /* wide but short (laptops): the chat also gets its own column beside the board */
 @media (min-width: 1280px) and (max-height: 899px) {
-  :root { --side: 360px; --chat-w: 280px; --board: max(360px, min(calc(100vh - 110px), calc(100vw - var(--dock) - var(--side) - var(--chat-w) - 72px))); }
+  :root { --side: 360px; --chat-w: 280px; --board: max(360px, min(calc(100vh - var(--top) - 66px), calc(100vw - var(--dock) - var(--side) - var(--chat-w) - 72px))); }
   .layout { grid-template-columns: var(--board) var(--side) var(--chat-w); grid-template-areas: "board turn chat" "board play chat" "board side chat"; column-gap: 18px; }
   .a-side { display: contents; }
   #lastCard, #inviteCard { grid-area: side; align-self: start; max-height: 100%; width: 100%; }
   .chat-big #lastCard:not([hidden]) { display: block; }
-  #chatGame { grid-area: chat; align-self: start; height: var(--room); margin: 0; width: 100%; min-height: 0; }
+  #chatGame { grid-area: chat; align-self: start; height: var(--board); margin: 0; width: 100%; min-height: 0; }
 }
 @media (min-width: 900px) and (max-height: 899px) { .players.many { max-height: 64px; } }
 /* short windows: tighter room */
@@ -394,12 +401,10 @@ main:has(#game:not([hidden])) { max-width: none; }
 .panel-head { display: flex; align-items: flex-start; justify-content: space-between; }
 .panel-close { border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; padding: 2px 6px 8px; cursor: pointer; }
 #roomSub { margin: -4px 0 10px; font-size: 14px; }
-.panel-btns { display: flex; flex-direction: column; gap: 8px; }
+.panel-btns:not([hidden]) { display: flex; flex-direction: column; gap: 8px; }
 .panel .rules summary { font-size: 15px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; }
 .panel .rules ul { font-size: 14px; }
 .panel-shade { position: fixed; inset: 0; background: rgba(20,20,15,.35); z-index: 46; }
-@media (max-width: 899px) { .menu-btn { margin-right: 10px; } .top .brand { margin-right: auto; } }
-@media (max-width: 420px) { .menu-btn span { display: none; } }
 @media (prefers-reduced-motion: reduce) { .panel { transition: none; } }
 /* docked: a column of its own, centered together with the rest (--w is the width of the rest) */
 @media (min-width: 1700px) and (min-aspect-ratio: 4/3), (min-width: 1600px) and (max-height: 800px), (min-width: 1500px) and (max-height: 740px) {
@@ -410,5 +415,12 @@ main:has(#game:not([hidden])) { max-width: none; }
   .in-room .lobby { padding: 0; max-width: 1220px; }
   .in-room .panel { left: var(--edge); top: var(--top); bottom: auto; width: calc(var(--dock) - 14px); max-height: var(--room); padding: 0; border-radius: 12px; background: none; transform: none; visibility: visible; box-shadow: none; transition: none; z-index: auto; }
   .in-room .menu-btn, .panel-close, .panel-shade { display: none; }
+  :root { --top: 14px; }
+  .in-room .top { min-height: 0; padding: 0; }
 }
 @media (min-width: 1500px) and (max-height: 899px) { :root:not(:has(#lobby:not([hidden]))) { --w: calc(var(--board) + var(--side) + var(--chat-w) + 36px); } }
+/* the bar only holds the menu and chat buttons: without them it takes no room */
+:root:not(.in-room) { --top: 14px; }
+:root:not(.in-room) .top { height: var(--top); min-height: 0; padding: 0; }
+.top .net { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 60; }
+.top .net:not(:empty) { background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 3px 12px; }

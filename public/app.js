@@ -108,7 +108,7 @@ function route() {
   openChat(false);
   openPanel(false);
   $('#roomInfo').textContent = 'Sala'; $('#roomSub').hidden = true;
-  for (const b of ['#copyGameLink', '#deviceLink', '#lockRoom', '#leaveRoom', '#panelGoal']) $(b).hidden = true;
+  for (const b of ['#copyGameLink', '#panelDanger', '#panelGoal']) $(b).hidden = true;
   $('#chatLog').innerHTML = ''; $('#chatLog')._html = null; $('#chatBadge').hidden = true;
   document.title = 'Palabrazo';
   if (!id) return renderHome();
@@ -504,8 +504,9 @@ function renderPanel() {
   $('#copyGameLink').hidden = g.legacy || g.locked || lobby; // the room has its own, next to the code
   $('#lockRoom').hidden = !host;
   $('#lockRoom').textContent = g.locked ? 'Abrir la sala' : 'Cerrar la sala';
-  $('#deviceLink').hidden = g.you < 0;
+  $('#lockRoom').classList.toggle('danger', !g.locked);
   $('#leaveRoom').hidden = !lobby || g.you < 0;
+  $('#panelDanger').hidden = $('#lockRoom').hidden && $('#leaveRoom').hidden;
   $('#panelGoal').hidden = lobby || g.status === 'waiting';
 }
 $('#panelRules').append($('.rules ul').cloneNode(true));
@@ -1394,16 +1395,6 @@ $('#copyInvite').onclick = async () => {
 };
 $('#shareInvite').onclick = () => {
   navigator.share({ title: 'Palabrazo', text: '¿Jugamos una partida de Palabrazo?', url: $('#inviteLink').value }).catch(() => {});
-};
-$('#deviceLink').onclick = () => {
-  const link = `${location.origin}/#g=${S.id}&t=${S.token}`;
-  const box = document.createElement('div');
-  box.className = 'linkbox';
-  box.innerHTML = `<input readonly value="${esc(link)}">`;
-  modal('Abrí este link en tu otro celular o compu para seguir jugando como vos. <b>No lo compartas</b>: quien lo tenga puede jugar en tu lugar.', [
-    { label: 'Cerrar', value: null },
-  ], box).then(() => {});
-  setTimeout(() => box.querySelector('input').select(), 50);
 };
 
 route();

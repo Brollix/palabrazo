@@ -16,7 +16,7 @@ Create a room, share the link or its 4-character code, and play from any browser
 - **A real dictionary.** 823,958 Spanish word forms: conjugations (including *voseo*), attached pronouns, plurals, diminutives and common loanwords. Acronyms, brands and abbreviations are left out.
 - **Cross-word checks.** Every word a move forms is highlighted and checked before you play it.
 - **Rejecting a move.** When the dictionary is not strict, players can reject the last move. Immediate with two players. With more, it takes a vote of 2/3 of the other players.
-- **Works on phones.** Drag tiles, pinch to zoom, and open your seat on another device.
+- **Works on phones.** Drag tiles and pinch to zoom.
 
 ![The room, where the host sets the options](docs/lobby.png)
 
@@ -46,7 +46,7 @@ Open <http://localhost:8080>. Games are saved as JSON files in `./data`.
 | --- | --- |
 | Score to win | 100, 150, 200, 250, 300 |
 | Tiles per rack | 5, 7, 9 |
-| Time per turn | No limit, 1, 2, 3 or 5 minutes |
+| Time per turn | No limit, 30 s, 45 s or 1 minute |
 | Blanks per 100 tiles | 0, 2, 4 |
 | Bonus for using every tile | 0, 25, 50 |
 | Premium squares | On, off |

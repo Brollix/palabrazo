@@ -10,7 +10,6 @@
 <body>
 <header class="top">
   <button id="menuBtn" class="btn menu-btn" aria-controls="panel" aria-expanded="false" hidden>☰ <span>Menú</span></button>
-  <a href="#" class="brand">Palabrazo</a>
   <span id="netStatus" class="net"></span>
   <button id="chatBtn" class="btn chat-btn" aria-controls="chat" aria-expanded="false" hidden>💬 Chat <span id="chatBadge" class="badge" hidden></span></button>
 </header>
@@ -38,15 +37,15 @@
     </div>
     <details class="card rules">
       <summary>Cómo se juega</summary>
-      <ul>
-        <li><b>Para empezar:</b> uno arma la sala y pasa el link o el código. Arranca cuando el 75% tocó <b>Estoy listo</b>. Se puede entrar con la partida empezada.</li>
-        <li><b>Tu turno:</b> poné fichas en una sola fila o columna. La primera palabra pasa por la ★; las demás se conectan con lo que ya está. También podés cambiar fichas o pasar.</li>
-        <li><b>Palabras cruzadas:</b> si una ficha queda pegada a otras, esa palabra también cuenta y tiene que existir.</li>
-        <li><b>Puntos:</b> L×2 y L×3 multiplican la letra; P×2 y P×3, la palabra. Usar todas tus fichas suma un premio. El comodín vale 0.</li>
-        <li><b>Qué vale:</b> palabras en español, conjugaciones, plurales y extranjerismos comunes como <i>rugby</i>. No valen nombres propios, marcas, siglas ni abreviaturas. Las tildes no cuentan.</li>
-        <li><b>Rechazar una jugada:</b> solo si el diccionario no está en estricto, y antes de la jugada siguiente. De a dos es directo; con más, se vota y hacen falta 2/3 de los demás. Quien jugó recupera las fichas y pierde el turno.</li>
-        <li><b>Gana</b> el primero que llega al puntaje de la sala. Si antes se acaban las fichas, o pasan 3 turnos seguidos por jugador sin sumar, gana quien tenga más puntos, restando las fichas que le quedaron.</li>
-        <li><b>Controles:</b> arrastrá las fichas, o tocá una y después la casilla. Pellizcá o usá la rueda para el zoom. En compu también podés escribir: Espacio cambia → / ↓, Enter juega, Esc recoge.</li>
+      <ul class="rule-grid">
+        <li><b>Para empezar</b> Uno arma la sala y pasa el link o el código. Arranca cuando el 75% tocó <b>Estoy listo</b>. Se puede entrar con la partida empezada.</li>
+        <li><b>Tu turno</b> Poné fichas en una sola fila o columna. La primera palabra pasa por la ★; las demás se conectan con lo que ya está. También podés cambiar fichas o pasar.</li>
+        <li><b>Palabras cruzadas</b> Si una ficha queda pegada a otras, esa palabra también cuenta y tiene que existir.</li>
+        <li><b>Puntos</b> L×2 y L×3 multiplican la letra; P×2 y P×3, la palabra. Usar todas tus fichas suma un premio. El comodín vale 0.</li>
+        <li><b>Qué vale</b> Palabras en español, conjugaciones, plurales y extranjerismos comunes como <i>rugby</i>. No valen nombres propios, marcas, siglas ni abreviaturas. Las tildes no cuentan.</li>
+        <li><b>Rechazar una jugada</b> Solo si el diccionario no está en estricto, y antes de la jugada siguiente. De a dos es directo; con más, se vota y hacen falta 2/3 de los demás. Quien jugó recupera las fichas y pierde el turno.</li>
+        <li><b>Quién gana</b> El primero que llega al puntaje de la sala. Si antes se acaban las fichas, o pasan 3 turnos seguidos por jugador sin sumar, gana quien tenga más puntos, restando las fichas que le quedaron.</li>
+        <li><b>Controles</b> Arrastrá las fichas, o tocá una y después la casilla. Pellizcá o usá la rueda para el zoom. En compu también podés escribir: Espacio cambia → / ↓, Enter juega, Esc recoge.</li>
       </ul>
     </details>
   </section>
@@ -174,14 +173,15 @@
     <p id="roomSub" class="muted" hidden></p>
     <div class="panel-btns">
       <button id="copyGameLink" class="btn">Copiar link</button>
-      <button id="deviceLink" class="btn" title="Seguir jugando en otro celular o compu" hidden>Otro dispositivo</button>
-      <button id="lockRoom" class="btn" hidden></button>
       <a href="#" class="btn">← Volver al inicio</a>
-      <button id="leaveRoom" class="btn danger" hidden>Salir de la sala</button>
     </div>
   </div>
   <details id="panelGoal" class="card rules" hidden><summary>Cómo termina</summary><div id="goalBody"></div></details>
   <details id="panelRules" class="card rules"><summary>Cómo se juega</summary></details>
+  <div id="panelDanger" class="card panel-btns" hidden>
+    <button id="lockRoom" class="btn" hidden></button>
+    <button id="leaveRoom" class="btn danger" hidden>Salir de la sala</button>
+  </div>
 </aside>
 <div id="chatShade" class="chat-shade" hidden></div>
 <div id="modal" class="modal" hidden>
