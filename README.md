@@ -10,7 +10,9 @@ Create a room, share the link or its 4-character code, and play from any browser
 
 - **Endless board.** It grows as you play, with pan and zoom. The premium squares repeat in every direction.
 - **No player limit.** From the seventh player on, the bag of tiles grows with the group.
-- **Rooms.** The host picks the options and the game starts when 75% of the players are ready.
+- **Rooms.** The host picks the options and the game starts when 75% of the connected players are ready. After a game everybody goes back to the same room, with the same code and the wins so far.
+- **Late joiners welcome.** Anyone who arrives mid-game plays in the next turn, starting from 0 points. The host can close the room.
+- **Chat and reactions.** Messages and moves share one feed, and everything in it can get an emoji.
 - **A real dictionary.** 823,958 Spanish word forms: conjugations (including *voseo*), attached pronouns, plurals, diminutives and common loanwords. Acronyms, brands and abbreviations are left out.
 - **Cross-word checks.** Every word a move forms is highlighted and checked before you play it.
 - **Rejecting a move.** Immediate with two players. With more, it takes a vote of 2/3 of the other players.
@@ -36,6 +38,7 @@ Open <http://localhost:8080>. Games are saved as JSON files in `./data`.
 | `DATA_DIR` | `./data` | Where games are saved on disk |
 | `GCS_BUCKET` | not set | Save games to this Google Cloud Storage bucket instead |
 | `VOTE_MS` | `60000` | How long a vote lasts, in milliseconds |
+| `ONLINE_MS` | `90000` | Silence after which a player counts as disconnected, in milliseconds |
 
 ## Room options
 
@@ -74,7 +77,7 @@ The server checks every move with the same rules the browser uses for its previe
 | --- | --- |
 | `POST /api/games` | Create a room |
 | `GET /api/games/:id` | Read the game as seen by the player in `X-Token` |
-| `POST /api/games/:id/:action` | `join`, `ready`, `config`, `leave`, `kick`, `play`, `exchange`, `pass`, `challenge`, `vote`, `rematch` |
+| `POST /api/games/:id/:action` | `join`, `ready`, `config`, `leave`, `kick`, `play`, `exchange`, `pass`, `challenge`, `vote`, `skip`, `lobby`, `lock`, `chat`, `react` |
 | `GET /api/words?w=A,B` | Check whether words are in the dictionary |
 
 ## Tests

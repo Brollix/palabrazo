@@ -23,6 +23,8 @@ const S = {
   exch: null,    // Set of ids to swap (exchange mode)
   cursor: null,  // {r, c, dir:'h'|'v'}
   nextId: 1, busy: false,
+  react: null,   // id of the chat entry with the emoji picker open
+  seen: 0,       // last chat entry read
 };
 
 async function api(path, body, token = S.token) {
@@ -82,6 +84,7 @@ const modalOpen = () => !$('#modal').hidden;
 function show(section) {
   for (const s of ['home', 'lobby', 'game', 'missing']) $('#' + s).hidden = s !== section;
   S.section = section;
+  $('#chatBtn').hidden = section !== 'lobby' && section !== 'game';
 }
 
 // ---------------------------------------------------------------- navigation
@@ -91,7 +94,9 @@ function route() {
   const t = p.get('t');
   if (id && t) { local.set(id, { token: t }); history.replaceState(null, '', '#g=' + id); }
   S.loop++;
-  Object.assign(S, { id, g: null, version: 0, rack: [], pending: [], sel: null, exch: null, cursor: null });
+  Object.assign(S, { id, g: null, version: 0, rack: [], pending: [], sel: null, exch: null, cursor: null, react: null, seen: 0 });
+  openChat(false);
+  $('#chatLog').innerHTML = ''; $('#chatLog')._html = null; $('#chatBadge').hidden = true;
   document.title = 'Palabrazo';
   if (!id) return renderHome();
   const saved = local.get(id) || {};
@@ -116,7 +121,10 @@ async function poll(loop) {
       const g = await api(`/games/${S.id}?since=${S.version}`);
       if (loop !== S.loop) return;
       fails = 0; $('#netStatus').textContent = '';
-      if (g.unchanged) setClock(g.deadlineIn);
+      if (g.unchanged) {
+        setClock(g.deadlineIn);
+        if (S.g && String(g.online) !== String(S.g.online)) { S.g.online = g.online; render(); }
+      }
       else if (g.version !== S.version) apply(g);
     } catch (e) {
       if (loop !== S.loop) return;
@@ -138,6 +146,7 @@ function apply(g) {
   syncRack(g.rack);
   if (S.cursor && Game.cellAt(g.board, S.cursor.r, S.cursor.c)) S.cursor = null;
   const section = g.status === 'lobby' ? 'lobby' : 'game';
+  placeChat(section);
   if (S.section !== section) { show(section); if (section === 'game') { B = null; S.fitPending = true; } }
   setWindow(windowFor(g.board));
   if (S.fitPending && section === 'game') { S.fitPending = false; fitTiles(); }
@@ -147,8 +156,10 @@ function apply(g) {
   }
   if (prev && prev.id === g.id) {
     if (prev.status === 'lobby' && g.status === 'playing') { toast('¡Arrancó la partida!'); if (navigator.vibrate) navigator.vibrate(100); }
+    else if (prev.status === 'finished' && g.status === 'lobby') toast('De vuelta en la sala: pónganse listos para la próxima.');
+    else if (prev.status === 'finished' && g.status === 'playing') toast('Se rechazó la última jugada: la partida sigue.');
     else if (g.status === 'lobby' && prev.configRev !== g.configRev && g.you !== g.host && g.you >= 0) toast(`${g.players[g.host].name} cambió la configuración: volvé a ponerte listo.`);
-    else if (g.status === 'lobby' && prev.you >= 0 && g.you < 0 && !S.leaving) toast('Te sacaron de la sala.');
+    else if (g.status === 'lobby' && prev.you >= 0 && g.you < 0 && !g.away && !S.leaving) toast('Te sacaron de la sala.');
   }
   // vote: tell the player when it starts and how it ended
   if (prev && prev.id === g.id) {
@@ -156,11 +167,13 @@ function apply(g) {
       toast(`${g.players[g.vote.by].name} quiere rechazar la última jugada.`);
       if (navigator.vibrate) navigator.vibrate([100, 60, 100]);
     } else if (prev.vote && !g.vote) {
-      const e = [...g.log].reverse().find((x) => /^(Por votación|La jugada )/.test(x.text));
+      const e = [...g.log].reverse().find((x) => !x.who && /^(Por votación|La jugada )/.test(x.text));
       if (e) toast(e.text);
     }
   }
-  if (g.status === 'lobby' && g.you < 0 && S.autoJoin === g.id && myName()) { S.autoJoin = null; joinRoom(myName()); }
+  // A game started while this player was disconnected: they get their seat back on their own.
+  if (g.away) joinRoom();
+  else if (g.status !== 'waiting' && !g.locked && g.you < 0 && S.autoJoin === g.id && myName()) { S.autoJoin = null; joinRoom(myName()); }
   const mine = g.status === 'playing' && g.turn === g.you;
   document.title = (mine ? '● Tu turno — ' : '') + 'Palabrazo';
   if (prev && mine && !(prev.status === 'playing' && prev.turn === prev.you)) {
@@ -285,26 +298,37 @@ function renderLobby() {
   $('#roomLink').value = roomLink();
   $('#shareRoom').hidden = !canShare();
   document.title = `Sala ${g.id} — Palabrazo`;
+  const lr = g.lastResult;
+  $('#roomGame').hidden = !g.gameNo;
+  $('#roomGame').innerHTML = `Misma sala, mismo link · <b>Partida ${g.gameNo + 1}</b>`;
+  $('#lastResult').hidden = !lr;
+  if (lr) $('#lastResult').innerHTML = `<b>Partida anterior:</b> ${lr.winners.length > 1 ? 'empate entre ' : 'ganó '}${lr.winners.map(esc).join(' y ')}<div class="muted">${lr.ranking.map((p) => `${esc(p.name)} ${p.score}`).join(' · ')}</div>`;
+  $('#lockRoom').hidden = !host;
+  $('#lockRoom').textContent = g.locked ? 'Abrir la sala' : 'Cerrar la sala';
+  $('#lockedNote').hidden = !g.locked;
 
-  $('#lobbyJoin').hidden = g.you >= 0;
+  $('#lobbyJoin').hidden = g.you >= 0 || g.locked || g.away;
   if (g.you < 0) {
     if (!$('#lobbyName').value) $('#lobbyName').value = myName();
     $('#lobbyJoinBtn').textContent = 'Entrar a la sala';
   }
   $('#lobbyCount').textContent = String(n);
-  const html = g.players.map((p, i) => `<li class="${p.ready ? 'ready' : ''}${i === g.you ? ' me' : ''}">
+  const html = g.players.map((p, i) => `<li class="${p.ready ? 'ready' : ''}${i === g.you ? ' me' : ''}${g.online[i] ? '' : ' off'}">
       <span class="lname">${i === g.host ? '<span title="Arma la configuración">👑</span> ' : ''}${esc(p.name)}${i === g.you ? ' <small>(vos)</small>' : ''}</span>
-      <span class="lstate">${p.ready ? '✓ Listo' : 'Esperando…'}</span>
+      ${p.wins ? `<span class="wins" title="Partidas ganadas en esta sala">🏆 ${p.wins}</span>` : ''}
+      <span class="lstate">${!g.online[i] ? '💤 Desconectado' : p.ready ? '✓ Listo' : 'Esperando…'}</span>
       ${host && i !== g.you ? `<button class="kick" data-kick="${i}" title="Sacar de la sala" aria-label="Sacar a ${esc(p.name)}">✕</button>` : ''}
     </li>`).join('') + (n < 2 ? '<li class="slot muted">Esperando que entre alguien más</li>' : '');
   const lp = $('#lobbyPlayers');
   if (lp._html !== html) { lp.innerHTML = html; lp._html = html; }
 
-  const ready = g.players.filter((p) => p.ready).length;
-  const need = Game.readyNeeded(n);
-  $('#readyInfo').innerHTML = n < 2
+  // Only connected players count.
+  const here = g.players.filter((_, i) => g.online[i]);
+  const ready = here.filter((p) => p.ready).length;
+  const need = Game.readyNeeded(here.length);
+  $('#readyInfo').innerHTML = here.length < 2
     ? 'Hacen falta al menos 2 jugadores para arrancar.'
-    : `<div><b>${ready} de ${n}</b> listos · arranca cuando estén listos <b>${need}</b> (el 75%)</div><span class="meter"><i style="width:${Math.min(100, (ready / need) * 100)}%"></i></span>`;
+    : `<div><b>${ready} de ${here.length}</b> listos · arranca cuando estén listos <b>${need}</b> (el 75%)</div><span class="meter"><i style="width:${Math.min(100, (ready / need) * 100)}%"></i></span>`;
   const rb = $('#readyBtn');
   rb.hidden = g.you < 0;
   if (me) {
@@ -330,12 +354,14 @@ function renderLobby() {
   if (cf._html !== form) { cf.innerHTML = form; cf._html = form; }
 }
 async function joinRoom(name) {
+  if (S.joining) return;
+  S.joining = true;
   try {
     const res = await api(`/games/${S.id}/join`, { name });
     S.token = res.token;
     local.set(S.id, { token: res.token, ts: Date.now() });
     apply(res);
-  } catch (e) { toast(e.message); }
+  } catch (e) { toast(e.message); } finally { S.joining = false; }
 }
 $('#lobbyJoinBtn').onclick = () => {
   const name = $('#lobbyName').value.trim();
@@ -365,6 +391,12 @@ $('#leaveRoom').onclick = async () => {
   S.leaving = false;
   if (res) { local.del(S.id); location.hash = ''; }
 };
+const toggleLock = () => act('lock', { locked: !S.g.locked });
+$('#lockRoom').onclick = $('#lockGame').onclick = toggleLock;
+$('#copyGameLink').onclick = async () => {
+  try { await navigator.clipboard.writeText(roomLink()); toast('Link de la sala copiado.'); }
+  catch { toast(roomLink()); }
+};
 $('#copyRoomLink').onclick = async () => {
   try { await navigator.clipboard.writeText($('#roomLink').value); toast('Link copiado.'); }
   catch { $('#roomLink').select(); toast('Copialo con Ctrl+C.'); }
@@ -372,6 +404,86 @@ $('#copyRoomLink').onclick = async () => {
 $('#shareRoom').onclick = () => {
   navigator.share({ title: 'Palabrazo', text: `¿Jugamos Palabrazo? Sala ${S.g.id}`, url: roomLink() }).catch(() => {});
 };
+
+// ---------------------------------------------------------------- chat and game log
+const chatEl = $('#chat');
+const narrow = matchMedia('(max-width: 899px)');
+const chatVisible = () => !narrow.matches || chatEl.classList.contains('open');
+// A single chat that moves with the player: it sits in the room or beside the board. On phones it is a sheet.
+function placeChat(section) {
+  const slot = $(section === 'lobby' ? '#chatLobby' : '#chatGame');
+  if (chatEl.parentNode === slot) return;
+  const typing = document.activeElement === $('#chatText');
+  slot.append(chatEl);
+  if (typing) $('#chatText').focus();
+}
+function openChat(on) {
+  chatEl.classList.toggle('open', on);
+  $('#chatShade').hidden = !on;
+  $('#chatBtn').setAttribute('aria-expanded', String(on));
+  if (on) { $('#chatLog').scrollTop = 0; renderChat(); }
+}
+function renderChat() {
+  const g = S.g;
+  if (!g) return;
+  const last = g.log.length ? g.log[g.log.length - 1].id : 0;
+  if (!S.seen) S.seen = (local.get(g.id) || {}).seen || last;
+  if (chatVisible() && !document.hidden && S.seen < last) { S.seen = last; if (g.you >= 0) local.set(g.id, { seen: last }); }
+  const unread = g.log.filter((e) => e.who && !e.mine && e.id > S.seen).length;
+  const badge = $('#chatBadge');
+  badge.hidden = !unread;
+  badge.textContent = unread > 9 ? '9+' : unread;
+
+  const can = g.you >= 0;
+  $('#chatForm').hidden = !can;
+  const html = [...g.log].reverse().map((e) => {
+    const chips = (e.r || []).map((x) => `<button class="rx${x.mine ? ' on' : ''}" data-e="${x.e}" title="${esc(x.names.join(', '))}" aria-label="${x.e} ${esc(x.names.join(', '))}" ${can ? '' : 'disabled'}>${x.e} ${x.names.length}</button>`).join('');
+    const picker = can && S.react === e.id ? `<div class="rx-pick">${Game.REACTIONS.map((x) => `<button data-e="${x}" aria-label="Reaccionar ${x}">${x}</button>`).join('')}</div>` : '';
+    return `<li data-id="${e.id}" class="${e.who ? 'msg' : 'ev'}${e.mine ? ' mine' : ''}${e.big ? ' big' : ''}">
+      <div class="ctext">${e.who ? `<b>${esc(e.who)}</b> ` : ''}${esc(e.text)}${e.quip ? `<span class="quip">${esc(e.quip)}</span>` : ''}${chips ? `<div class="rxs">${chips}</div>` : ''}</div>
+      ${can ? `<button class="rx-add" aria-label="Reaccionar" title="Reaccionar" aria-expanded="${S.react === e.id}">🙂<sup>+</sup></button>` : ''}${picker}</li>`;
+  }).join('');
+  const el = $('#chatLog');
+  if (el._html === html) return;
+  const { scrollTop, scrollHeight } = el;
+  el.innerHTML = html; el._html = html;
+  // stays at the bottom, unless the player scrolled up to read
+  el.scrollTop = scrollTop > -5 ? 0 : el._last !== last ? scrollTop - (el.scrollHeight - scrollHeight) : scrollTop;
+  el._last = last;
+}
+// Apart from act(): chatting never blocks the buttons of the game.
+async function chatApi(name, body) {
+  const { id } = S;
+  try {
+    const res = await api(`/games/${id}/${name}`, body);
+    if (id === S.id && res.version > S.version) apply(res);
+    return true;
+  } catch (e) { toast(e.message); return false; }
+}
+$('#chatForm').onsubmit = async (e) => {
+  e.preventDefault();
+  const input = $('#chatText'), text = input.value.trim();
+  if (!text) return;
+  input.value = '';
+  $('#chatLog').scrollTop = 0;
+  if (!(await chatApi('chat', { text })) && !input.value) input.value = text;
+};
+$('#chatLog').addEventListener('click', (e) => {
+  const b = e.target.closest('button'), li = e.target.closest('li');
+  if (!b || !li || !S.g) return;
+  const id = +li.dataset.id;
+  if (b.dataset.e) { S.react = null; chatApi('react', { id, emoji: b.dataset.e }); }
+  else S.react = S.react === id ? null : id;
+  renderChat();
+});
+$('#chatBtn').onclick = () => openChat(!chatEl.classList.contains('open'));
+$('#chatClose').onclick = $('#chatShade').onclick = () => openChat(false);
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !chatEl.classList.contains('open') || modalOpen()) return;
+  e.stopImmediatePropagation();
+  openChat(false);
+});
+narrow.addEventListener('change', () => openChat(false));
 
 // Turn clock
 function setClock(ms) { S.deadlineAt = ms == null ? null : Date.now() + ms; tickClock(); }
@@ -582,7 +694,7 @@ function renderTurn() {
     const active = g.status === 'playing' && g.turn === i;
     const me = i === g.you;
     const top = g.status === 'finished' && (g.winners || []).includes(i);
-    return `<div class="player${active ? ' active' : ''}${me ? ' me' : ''}${top ? ' top' : ''}"><div class="name">${top ? '🏆 ' : ''}${active ? '<span class="arrow">▶</span>' : ''}${esc(p.name)}${me ? ' <small>(vos)</small>' : ''}</div><div class="score">${p.score}</div></div>`;
+    return `<div class="player${active ? ' active' : ''}${me ? ' me' : ''}${top ? ' top' : ''}${g.online[i] ? '' : ' off'}"><div class="name"${g.online[i] ? '' : ' title="Desconectado"'}>${g.online[i] ? '' : '💤 '}${top ? '🏆 ' : ''}${active ? '<span class="arrow">▶</span>' : ''}${esc(p.name)}${me ? ' <small>(vos)</small>' : ''}</div><div class="score">${p.score}</div></div>`;
   });
   if (ps.length < 2) ps.push('<div class="player"><div class="name muted">Esperando rival…</div><div class="score">–</div></div>');
   const clock = (g.status === 'playing' || g.vote) && g.deadlineIn != null ? '<span id="clock" class="clock"></span>' : '';
@@ -618,7 +730,7 @@ function renderTurn() {
     const txt = ws.length > 1 ? (ws.includes(g.you) ? '¡Empataste arriba! 🤝' : `Empate entre ${ws.map((i) => esc(g.players[i].name)).join(' y ')}`)
       : g.winner === g.you ? '¡Ganaste! 🎉' : g.winner >= 0 ? `Ganó ${esc(g.players[g.winner].name)}` : '¡Empate!';
     let action = '';
-    if (g.you >= 0) action = g.next ? '<button class="btn" data-act="goNext">Ir a la sala de la revancha</button>' : '<button class="btn" data-act="rematch">Revancha</button>';
+    if (g.you >= 0) action = g.next ? '<button class="btn" data-act="goNext">Ir a la sala de la revancha</button>' : '<button class="btn" data-act="lobby">Volver a la sala</button>';
     const ranking = [...g.players].sort((a, b) => b.score - a.score).map((p) => esc(p.name) + ' ' + p.score).join(' · ');
     html = `<span><span class="big">${txt}</span> <span class="hint">${ranking}</span></span>${action}`;
   } else if (g.turn === g.you) {
@@ -627,6 +739,9 @@ function renderTurn() {
     const hint = g.canChallenge && lm ? `Revisá lo que jugó ${esc(g.players[lm.player].name)} o armá tu palabra`
       : g.bag === 0 ? 'Bolsa vacía: si usás todas tus fichas, termina la partida' : 'Armá tu palabra';
     html = `<span class="big">¡Te toca a vos!</span><span class="hint">${hint}</span>${clock}`;
+  } else if (!g.online[g.turn]) {
+    cls = 'theirs';
+    html = `<span class="big">Turno de ${esc(g.players[g.turn].name)} 💤</span><span class="hint">Parece que se desconectó</span>${g.you >= 0 ? '<button class="btn" data-act="skip">Saltear turno</button>' : ''}${clock}`;
   } else {
     cls = 'theirs';
     const nextMe = g.you >= 0 && (g.turn + 1) % g.players.length === g.you && g.players.length > 2;
@@ -642,9 +757,14 @@ function renderTurn() {
 function renderSide() {
   const g = S.g;
   const waiting = g.status === 'waiting';
-  $('#joinCard').hidden = !(waiting && g.you < 0);
-  if (waiting && g.you < 0) {
-    $('#joinTitle').textContent = `${g.players[0].name} te invitó a jugar`;
+  const out = g.you < 0 && !g.away;
+  $('#joinCard').hidden = !out;
+  if (out) {
+    const shut = g.locked && !waiting;
+    $('#joinTitle').textContent = waiting ? `${g.players[0].name} te invitó a jugar` : shut ? 'La sala está cerrada' : g.status === 'playing' ? 'Sumate a la partida' : 'Sumate a la sala';
+    $('#joinSub').textContent = waiting ? '' : shut ? 'No entra nadie más, pero podés mirar.'
+      : g.status === 'playing' ? 'Ya arrancó, pero entrás igual: jugás en el próximo turno, desde 0 puntos. Se puede remontar.' : 'Esta partida ya terminó: entrás para la próxima.';
+    $('#joinForm').hidden = shut;
     if (!$('#joinName').value) $('#joinName').value = myName();
   }
   $('#inviteCard').hidden = !(waiting && g.you >= 0);
@@ -662,7 +782,11 @@ function renderSide() {
       (lm.upheld ? '<div class="muted">Se votó y la jugada quedó.</div>' : g.canChallenge ? `<div class="muted">${g.players.length > 2 ? `Si no te cierra, pedí rechazarla: se vota y hacen falta ${Game.rejectNeeded(g.players.length)} de ${g.players.length - 1}.` : 'Si no te cierra, podés rechazar la jugada.'}</div>` : '');
   }
   renderGoal();
-  $('#log').innerHTML = [...g.log].reverse().map((e) => `<li>${esc(e.text)}</li>`).join('');
+  $('#roomInfo').hidden = g.legacy;
+  $('#roomInfo').innerHTML = `Sala <b>${esc(g.id)}</b>${g.gameNo ? ` · Partida ${g.gameNo}` : ''}${g.locked ? ' · 🔒 cerrada' : ''}`;
+  $('#copyGameLink').hidden = g.legacy || g.locked;
+  $('#lockGame').hidden = g.legacy || g.you !== g.host;
+  $('#lockGame').textContent = g.locked ? 'Abrir la sala' : 'Cerrar la sala para que no entre nadie más';
   $('#deviceLink').hidden = g.you < 0;
 }
 
@@ -712,6 +836,7 @@ function renderGoal() {
 
 function render() {
   if (!S.g) return;
+  renderChat();
   if (S.g.status === 'lobby') return renderLobby();
   if (G && G.t === 'tile' && G.started) return; // redrawn when the tile is dropped
   renderTurn();
@@ -990,7 +1115,7 @@ $('#rack').addEventListener('click', (e) => {
 // keyboard
 document.addEventListener('keydown', (e) => {
   if (!canEdit() || modalOpen() || S.exch) return;
-  if (e.target.closest && e.target.closest('input, textarea')) return;
+  if (e.target.closest && e.target.closest('input, textarea, .chat')) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key;
   if (k === 'Enter') { e.preventDefault(); doPlay(); return; }
@@ -1115,10 +1240,8 @@ $('#turnbar').addEventListener('click', async (e) => {
   if (!b) return;
   if (b.dataset.act === 'voteNo' || b.dataset.act === 'voteOk') act('vote', { reject: b.dataset.act === 'voteNo' });
   else if (b.dataset.act === 'copyInvite') $('#copyInvite').click();
-  else if (b.dataset.act === 'rematch') {
-    const res = await act('rematch');
-    if (res && res.next) goTo(res.next);
-  } else if (b.dataset.act === 'goNext') goTo(S.g.next);
+  else if (b.dataset.act === 'lobby' || b.dataset.act === 'skip') act(b.dataset.act);
+  else if (b.dataset.act === 'goNext') goTo(S.g.next);
 });
 function goTo(id) {
   local.set(id, { token: S.token, ts: Date.now() });
@@ -1130,12 +1253,7 @@ $('#joinBtn').onclick = async () => {
   const name = $('#joinName').value.trim();
   if (!name) { $('#joinName').focus(); return toast('Poné tu nombre.'); }
   saveName(name);
-  try {
-    const res = await api(`/games/${S.id}/join`, { name });
-    S.token = res.token;
-    local.set(S.id, { token: res.token, ts: Date.now() });
-    apply(res);
-  } catch (e) { toast(e.message); }
+  joinRoom(name);
 };
 $('#joinName').onkeydown = (e) => { if (e.key === 'Enter') $('#joinBtn').click(); };
 $('#copyInvite').onclick = async () => {

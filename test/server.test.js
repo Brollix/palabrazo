@@ -37,15 +37,14 @@ test('the next player becomes host when the host leaves', async () => {
   assert.equal(g.host, 0);
 });
 
-test('the game starts with 75% ready and nobody joins after that', async () => {
+test('the game starts with 75% ready', async () => {
   const room = await srv.lobby(4);
   await room.act(0, 'ready', { ready: true });
   assert.equal((await room.act(1, 'ready', { ready: true })).status, 'lobby');
   assert.equal((await room.act(2, 'ready', { ready: true })).status, 'playing');
-  assert.equal((await srv.call(`/games/${room.id}/join`, null, { name: 'Late' })).http, 400);
 });
 
-test('40 players: everybody gets tiles, turns go around, rematch keeps them all', async () => {
+test('40 players: everybody gets tiles, turns go around, the room keeps them all', async () => {
   const n = 40;
   const room = await srv.game(n, { rack: 9, bag: 'small' });
   let g = await room.get(0);
@@ -54,8 +53,8 @@ test('40 players: everybody gets tiles, turns go around, rematch keeps them all'
   for (let i = 0; i < n; i++) g = await room.act(g.turn, 'pass');
   assert.equal(g.round, 2);
   while (g.status === 'playing') g = await room.act(g.turn, 'pass');
-  const { next } = await room.act(0, 'rematch');
-  const again = await srv.call('/games/' + next, room.tokens[n - 1]);
+  await room.act(0, 'lobby');
+  const again = await room.get(n - 1);
   assert.equal(again.status, 'lobby');
   assert.equal(again.players.length, n);
   assert.equal(again.you, n - 1);
@@ -149,4 +148,158 @@ test('a vote without enough rejections keeps the move when time runs out', async
   } finally {
     await quick.stop();
   }
+});
+
+const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+const join = (s, room, name, token = null) => s.call(`/games/${room.id}/join`, token, { name });
+const playOut = async (room) => {
+  let g = await room.get(0);
+  while (g.status === 'playing') g = await room.act(g.turn, 'pass');
+  return g;
+};
+
+test('after a game everybody goes back to the same room, with their wins', async () => {
+  const room = await srv.game(3, { rack: 9 });
+  assert.equal((await room.act(0, 'lobby')).http, 400);
+  const end = await playOut(room);
+  const g = await room.act(1, 'lobby');
+  assert.equal(g.id, room.id);
+  assert.equal(g.status, 'lobby');
+  assert.equal(g.config.rack, 9);
+  assert.equal(g.players.length, 3);
+  assert.equal(g.players.some((p) => p.ready), false);
+  assert.deepEqual(g.players.map((p) => p.wins), [0, 1, 2].map((i) => (end.winners.includes(i) ? 1 : 0)));
+  assert.equal(g.lastResult.ranking.length, 3);
+  assert.equal((await room.act(2, 'lobby')).http, 400);
+  for (let i = 0; i < 3; i++) await room.act(i, 'ready', { ready: true });
+  const second = await room.get(0);
+  assert.equal(second.status, 'playing');
+  assert.equal(second.gameNo, 2);
+  assert.ok(second.players.every((p) => p.score === 0 && p.tiles === 9));
+});
+
+test('late joiners play in the next turn, from 0, wherever the turn is', async () => {
+  const room = await srv.game(2);
+  for (let k = 0; k < 4; k++) {
+    const before = await room.get(0);
+    const late = await join(srv, room, 'Late' + k);
+    assert.equal(late.http, 200);
+    assert.equal(late.you, before.turn + 1);
+    assert.equal(late.players[late.you].score, 0);
+    assert.equal(late.rack.length, late.config.rack);
+    assert.equal(late.players[late.turn].name, before.players[before.turn].name);
+    room.tokens.splice(late.you, 0, late.token);
+    const g = await room.act(late.turn, 'pass');
+    assert.equal(g.turn, late.you);
+    assert.equal(g.round, 1);
+  }
+});
+
+test('a move can still be rejected after somebody joins, and the newcomer votes', async () => {
+  const room = await srv.game(3, { dict: 'off' });
+  const { author } = await openWith(room, false);
+  const name = (await room.get(0)).players[author].name;
+  await room.act((author + 1) % 3, 'challenge');
+  const late = await join(srv, room, 'Late');
+  room.tokens.splice(late.you, 0, late.token);
+  assert.equal(late.players[late.lastMove.player].name, name);
+  assert.equal(late.vote.needed, G.rejectNeeded(4));
+  const g = await room.act(late.you, 'vote', { reject: true });
+  assert.ok(!g.vote);
+  assert.deepEqual(g.board, {});
+  assert.equal(g.players.length, 4);
+  assert.equal(g.rack.length, g.config.rack);
+  assert.equal(g.players.find((p) => p.name === name).score, 0);
+  assert.equal(g.turn, late.turn);
+});
+
+test('tiles add up after late joins and a rejection', async () => {
+  const room = await srv.game(2, { dict: 'off' });
+  const { author } = await openWith(room, false);
+  const late = await join(srv, room, 'Late');
+  room.tokens.splice(late.you, 0, late.token);
+  const count = (g) => g.bag + g.players.reduce((n, p) => n + p.tiles, 0) + Object.keys(g.board).length;
+  assert.equal(count(late), late.bagTotal);
+  const who = late.players.findIndex((p, i) => i !== late.lastMove.player && i !== late.you);
+  await room.act(who, 'challenge');
+  const g = await room.act(late.you, 'vote', { reject: true });
+  assert.deepEqual(g.board, {});
+  assert.equal(count(g), g.bagTotal);
+  assert.ok(author >= 0);
+});
+
+test('disconnected players do not hold the room back and get their seat back', async () => {
+  const quick = await startServer({ ONLINE_MS: '400' });
+  try {
+    const room = await quick.lobby(3);
+    await sleep(500);
+    await room.get(0);
+    const seen = await room.get(1);
+    assert.deepEqual(seen.online, [true, true, false]);
+    await room.act(0, 'ready', { ready: true });
+    const g = await room.act(1, 'ready', { ready: true });
+    assert.equal(g.status, 'playing');
+    assert.equal(g.players.length, 2);
+    const gone = await room.get(2);
+    assert.equal(gone.you, -1);
+    assert.equal(gone.away, true);
+    const back = await join(quick, room, 'ignored', room.tokens[2]);
+    assert.equal(back.token, room.tokens[2]);
+    assert.equal(back.players[back.you].name, 'P2');
+    assert.equal(back.you, back.turn + 1);
+    assert.equal(back.away, false);
+  } finally {
+    await quick.stop();
+  }
+});
+
+test('the turn of a disconnected player can be skipped, but not the turn of a connected one', async () => {
+  const quick = await startServer({ ONLINE_MS: '400' });
+  try {
+    const room = await quick.game(2);
+    const { turn } = await room.get(0);
+    await room.get(turn);
+    assert.equal((await room.act(1 - turn, 'skip')).http, 400);
+    await sleep(500);
+    assert.equal((await room.act(1 - turn, 'skip')).turn, 1 - turn);
+  } finally {
+    await quick.stop();
+  }
+});
+
+test('chat and reactions share the feed, never reveal tokens and survive the next game', async () => {
+  const room = await srv.game(2);
+  assert.equal((await room.act(0, 'chat', { text: '   ' })).http, 400);
+  const sent = await room.act(0, 'chat', { text: '  hola   <b>che</b> ' });
+  const msg = sent.log.at(-1);
+  assert.equal(msg.text, 'hola <b>che</b>');
+  assert.equal(msg.who, 'P0');
+  assert.equal(msg.mine, true);
+  const find = (g) => g.log.find((e) => e.id === msg.id);
+  assert.equal((await room.act(1, 'react', { id: msg.id, emoji: 'x' })).http, 400);
+  assert.deepEqual(find(await room.act(1, 'react', { id: msg.id, emoji: '🔥' })).r, [{ e: '🔥', names: ['P1'], mine: true }]);
+  const g = await room.act(1, 'react', { id: msg.id, emoji: '💀' });
+  assert.deepEqual(find(g).r, [{ e: '💀', names: ['P1'], mine: true }]);
+  assert.ok(!JSON.stringify(g).includes(room.tokens[0]) && !JSON.stringify(g).includes(room.tokens[1]));
+  await playOut(room);
+  const again = await room.act(0, 'lobby');
+  assert.equal(find(again).r[0].names[0], 'P1');
+  assert.ok(!find(await room.act(1, 'react', { id: msg.id, emoji: '💀' })).r);
+  assert.equal((await srv.call(`/games/${room.id}/chat`, 'stranger', { text: 'hi' })).http, 400);
+});
+
+test('messages are limited per player', async () => {
+  const room = await srv.lobby(2);
+  for (let i = 0; i < 8; i++) assert.equal((await room.act(0, 'chat', { text: 'm' + i })).http, 200);
+  assert.equal((await room.act(0, 'chat', { text: 'one more' })).http, 400);
+  assert.equal((await room.act(1, 'chat', { text: 'me too' })).http, 200);
+});
+
+test('only the host closes the room, and then nobody new gets in', async () => {
+  const room = await srv.lobby(2);
+  assert.equal((await room.act(1, 'lock', { locked: true })).http, 400);
+  assert.equal((await room.act(0, 'lock', { locked: true })).locked, true);
+  assert.equal((await join(srv, room, 'Late')).http, 400);
+  await room.act(0, 'lock', { locked: false });
+  assert.equal((await join(srv, room, 'Late')).http, 200);
 });

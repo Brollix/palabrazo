@@ -156,6 +156,8 @@
     return { ok: true, words, score: total, bingo, bingoPts };
   }
 
+  const REACTIONS = ['😂', '🔥', '👏', '🤨', '💀', '🧠'];
+
   // ---- room options
   // Allowed values for each option. DEFAULTS is used when one is missing or invalid.
   const OPTIONS = {
@@ -205,6 +207,6 @@
 
   return {
     CENTER, RACK, BINGO, LIMIT, TILES, VALUES, LETTERS, premium, key, cellAt, emptyBoard, isEmptyBoard, inLimit, bounds, fromGrid, evaluateMove,
-    OPTIONS, DEFAULTS, LEGACY, normConfig, moveOpts, bagCounts, bagSize, readyNeeded, rejectNeeded,
+    REACTIONS, OPTIONS, DEFAULTS, LEGACY, normConfig, moveOpts, bagCounts, bagSize, readyNeeded, rejectNeeded,
   };
 });

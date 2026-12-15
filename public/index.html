@@ -11,6 +11,7 @@
 <header class="top">
   <a href="#" class="brand">Palabrazo</a>
   <span id="netStatus" class="net"></span>
+  <button id="chatBtn" class="btn chat-btn" aria-controls="chat" aria-expanded="false" hidden>💬 Chat <span id="chatBadge" class="badge" hidden></span></button>
 </header>
 
 <main>
@@ -37,7 +38,10 @@
     <details class="card rules">
       <summary>Cómo se juega</summary>
       <ul>
-        <li>Uno arma la sala y les pasa el link de la sala, o el código de 4 letras para que lo pongan en el inicio. En la sala se elige la configuración y cada uno toca <b>Estoy listo</b>: cuando está listo el 75% de los que entraron, arranca la partida.</li>
+        <li>Uno arma la sala y les pasa el link de la sala, o el código de 4 letras para que lo pongan en el inicio. En la sala se elige la configuración y cada uno toca <b>Estoy listo</b>: cuando está listo el 75% de los conectados, arranca la partida.</li>
+        <li>Se puede entrar con la partida empezada: jugás en el próximo turno, desde 0 puntos. Quien armó la sala puede cerrarla para que no entre nadie más.</li>
+        <li>Al terminar, <b>Volver a la sala</b> los lleva a todos a la misma sala, con el mismo código, para jugar otra. Quien se desconectó recupera su lugar cuando vuelve.</li>
+        <li>En el <b>chat</b> también aparece cada jugada, y se puede reaccionar con un emoji. Reaccionar no es votar: para rechazar una jugada está el botón.</li>
         <li>Cada uno tiene 7 fichas (se puede cambiar en la sala). En tu turno ponés fichas en una sola fila o columna formando palabras con lo que ya está en el tablero.</li>
         <li>La primera palabra tiene que pasar por la ★ del centro. Después, cada jugada se tiene que conectar con fichas ya puestas.</li>
         <li>El tablero no tiene bordes: crece a medida que se juega.</li>
@@ -64,12 +68,15 @@
         <div class="card room-head">
           <div class="room-label">Código de la sala</div>
           <div id="roomCode" class="room-code"></div>
+          <p id="roomGame" class="room-game" hidden></p>
           <p class="muted">Pasales este link y entran directo, o que pongan el código en el inicio.</p>
           <div class="linkbox"><input id="roomLink" readonly aria-label="Link de la sala"></div>
           <div class="row center">
             <button id="copyRoomLink" class="btn">Copiar link</button>
             <button id="shareRoom" class="btn" hidden>Compartir…</button>
+            <button id="lockRoom" class="btn" hidden></button>
           </div>
+          <p id="lockedNote" class="locked" hidden>🔒 Sala cerrada: no entra nadie más.</p>
         </div>
         <div id="lobbyJoin" class="card join" hidden>
           <h2>Entrar a la sala</h2>
@@ -83,7 +90,9 @@
           <button id="readyBtn" class="btn primary big" hidden></button>
           <div id="readyInfo" class="ready-info"></div>
           <ul id="lobbyPlayers" class="lplayers"></ul>
+          <div id="lastResult" class="last-result" hidden></div>
         </div>
+        <div id="chatLobby"></div>
       </div>
       <div class="l-cfg">
         <div class="card">
@@ -104,10 +113,13 @@
         <details id="goal" class="goal"><summary id="goalSum"></summary><div id="goalBody"></div></details>
         <div id="joinCard" class="card join" hidden>
           <h2 id="joinTitle">Te invitaron a jugar</h2>
-          <label class="field">Tu nombre
-            <input id="joinName" maxlength="20" autocomplete="nickname">
-          </label>
-          <button id="joinBtn" class="btn primary">Unirme</button>
+          <p id="joinSub" class="muted"></p>
+          <div id="joinForm">
+            <label class="field">Tu nombre
+              <input id="joinName" maxlength="20" autocomplete="nickname">
+            </label>
+            <button id="joinBtn" class="btn primary">Unirme</button>
+          </div>
         </div>
       </div>
       <div class="a-board">
@@ -143,11 +155,20 @@
           <h2>Última jugada</h2>
           <div id="lastMove"></div>
         </div>
-        <div class="card">
-          <h2>Historial</h2>
-          <ol id="log" class="log"></ol>
+        <div id="chatGame">
+          <div id="chat" class="card chat">
+            <div class="chat-head"><h2>Chat</h2><button id="chatClose" class="chat-close" aria-label="Cerrar el chat">✕</button></div>
+            <ol id="chatLog" class="log"></ol>
+            <form id="chatForm" class="chat-form" autocomplete="off">
+              <input id="chatText" maxlength="200" placeholder="Escribí algo…" aria-label="Mensaje" enterkeyhint="send">
+              <button class="btn primary" aria-label="Enviar">Enviar</button>
+            </form>
+          </div>
         </div>
         <div class="card small">
+          <span id="roomInfo"></span>
+          <button id="copyGameLink" class="linkbtn">Copiar link de la sala</button>
+          <button id="lockGame" class="linkbtn" hidden></button>
           <button id="deviceLink" class="linkbtn" hidden>Abrir esta partida en otro dispositivo</button>
           <a href="#" class="linkbtn">← Volver al inicio</a>
         </div>
@@ -164,6 +185,7 @@
   </section>
 </main>
 
+<div id="chatShade" class="chat-shade" hidden></div>
 <div id="modal" class="modal" hidden>
   <div class="box" role="dialog" aria-modal="true">
     <p id="modalMsg"></p>

@@ -86,6 +86,9 @@ function migrate(game) {
   };
   fix(game);
   if (game.lastMove && game.lastMove.snapshot) fix(game.lastMove.snapshot);
+  game.log.forEach((e, i) => { if (!e.id) e.id = i + 1; });
+  game.logSeq = game.logSeq || game.log.length;
+  game.away = game.away || [];
   // Rooms that have not started pick up new options. Started games keep their own rules.
   if (game.status === 'lobby') game.config = G.normConfig(game.config);
   return game;
@@ -155,27 +158,77 @@ function draw(game, p) {
   const size = cfg(game).rack;
   while (pl.rack.length < size && game.bag.length) pl.rack.push(game.bag.pop());
 }
-function log(game, text) {
-  game.log.push({ t: Date.now(), text });
+// One feed for the game and the chat. Chat messages carry `who` (a name) and `by` (a token, never sent out).
+// extra: { big } highlights the entry, { quip } adds a joke under it.
+function log(game, text, extra) {
+  game.logSeq = (game.logSeq || 0) + 1;
+  game.log.push({ id: game.logSeq, t: Date.now(), text, ...extra });
   if (game.log.length > 300) game.log.splice(0, game.log.length - 300);
 }
 const rackValue = (rack) => rack.reduce((s, l) => s + (G.VALUES[l] || 0), 0);
 const names = (list) => list.length < 2 ? list.join('') : list.slice(0, -1).join(', ') + ' y ' + list[list.length - 1];
 
+const pick = (list) => list[crypto.randomInt(list.length)];
+const QUIPS = {
+  bingo: ['Dejó el atril pelado. Una falta de respeto.', 'Todas. Las usó todas.', 'Alguien que le revise los bolsillos.'],
+  big: ['Se escuchó un silencio incómodo en la sala.', 'Los demás hacen como que no les importa.', 'Esto en un asado termina a los gritos.', 'Y lo va a recordar toda la semana.', 'Nadie preguntó qué significa. Todos quieren preguntar.'],
+  small: ['Suma, dicen.', 'Todo granito de arena cuenta. Este, poquito.', 'Guardando energía para la próxima, seguro.'],
+  odd: ['Nadie sabe si existe, pero ahí está.', 'La dijo con una seguridad admirable.'],
+  pass: ['Estrategia pura. O no.', 'A veces la mejor jugada es hacerse el distraído.'],
+  swap: ['La culpa siempre es de las fichas.', 'Pidió cartas nuevas, pero con letras.'],
+  time: ['Se fue a buscar el mate y no volvió.', 'El reloj: 1. El resto: 0.'],
+  reject: ['Que pase el que sigue.', 'Había que intentarlo.'],
+  late: ['Llegó tarde, pero llegó con hambre.', 'Arranca de cero. Remontadas más raras se vieron.', 'Cae cuando ya está servido el asado.'],
+  win: ['Se aceptan felicitaciones y excusas.', 'La revancha se pide abajo.'],
+};
+
+// ---------------------------------------------------------------- who is connected
+// Kept in memory only: token -> { seen, hits }. Everybody polls, so silence means they left.
+const ONLINE_MS = +process.env.ONLINE_MS || 90000;
+const BOOT = Date.now();
+const presence = new Map();
+function touch(token) {
+  const a = presence.get(token) || { hits: [] };
+  a.seen = Date.now();
+  presence.set(token, a);
+  return a;
+}
+// Right after a restart nobody has polled yet, so everybody gets the benefit of the doubt.
+const isOnline = (pl) => Date.now() - (presence.has(pl.token) ? presence.get(pl.token).seen : BOOT) < ONLINE_MS;
+setInterval(() => {
+  for (const [token, a] of presence) if (Date.now() - a.seen > 86400000) presence.delete(token);
+}, 3600000).unref();
+// Chat messages and reactions: at most 8 every 10 seconds per player.
+function limitRate(token) {
+  const a = touch(token);
+  a.hits = a.hits.filter((t) => Date.now() - t < 10000);
+  if (a.hits.length >= 8) fail('Pará un poco, que se prende fuego el teclado.');
+  a.hits.push(Date.now());
+}
+
 // New room: whoever creates it is the host and sets the options.
+const newPlayer = (name) => ({ name: cleanName(name), token: newToken(), rack: [], score: 0, wins: 0, ready: false });
 async function createRoom(players, config, host = 0) {
   const game = {
     id: await freshCode(), createdAt: Date.now(), version: 1, status: 'lobby',
     config: G.normConfig(config), host,
     players: [], bag: [], bagTotal: 0, board: G.emptyBoard(), turn: 0, firstTurn: 0, round: 1,
     scoreless: 0, deadline: null, log: [], lastMove: null, lastPlaced: [], winner: null, endReason: null, next: null,
+    logSeq: 0, gameNo: 0, locked: false, away: [], lastResult: null,
   };
-  for (const pl of players) game.players.push({ name: cleanName(pl.name), token: pl.token || newToken(), rack: [], score: 0, ready: false });
+  for (const pl of players) game.players.push(newPlayer(pl.name));
   return game;
 }
 
 function startGame(game) {
   const c = cfg(game);
+  // Whoever is not connected sits this one out and gets the seat back on returning.
+  const host = game.players[game.host];
+  game.away.push(...game.players.filter((pl) => !isOnline(pl)));
+  game.players = game.players.filter(isOnline);
+  game.host = game.players.indexOf(host);
+  if (game.host < 0) { game.host = 0; log(game, `Ahora ${game.players[0].name} arma la configuración.`); }
+  game.gameNo = (game.gameNo || 0) + 1;
   game.bag = newBag(c, game.players.length);
   game.bagTotal = game.bag.length;
   game.players.forEach((pl, i) => { pl.rack = []; pl.score = 0; draw(game, i); });
@@ -183,14 +236,84 @@ function startGame(game) {
   game.turn = game.firstTurn = crypto.randomInt(game.players.length);
   game.round = 1;
   setDeadline(game);
-  log(game, `¡Arranca la partida con ${game.players.length} jugadores! Empieza ${game.players[game.turn].name}.`);
+  log(game, `¡Arranca la partida ${game.gameNo} con ${game.players.length} jugadores! Empieza ${game.players[game.turn].name}.`);
 }
-// Starts on its own with at least 2 players and 75% of them ready.
+// Starts on its own with at least 2 connected players and 75% of them ready.
 function maybeStart(game) {
-  if (game.status !== 'lobby') return;
-  const n = game.players.length;
-  const ready = game.players.filter((pl) => pl.ready).length;
-  if (n >= 2 && ready >= G.readyNeeded(n)) startGame(game);
+  if (game.status !== 'lobby') return false;
+  const here = game.players.filter(isOnline);
+  if (here.length < 2 || here.filter((pl) => pl.ready).length < G.readyNeeded(here.length)) return false;
+  startGame(game);
+  return true;
+}
+
+// Somebody arrives with the game running: they play right after the current turn, from 0 points.
+// They bring their own tiles, so nobody else's bag runs out sooner. Once it is over, they go last.
+function joinRunning(game, pl, back) {
+  const c = cfg(game), n = game.players.length;
+  const at = game.status === 'playing' ? game.turn + 1 : n;
+  const extra = newBag(c, n).slice(0, Math.max(c.rack, G.bagSize(c, n + 1) - G.bagSize(c, n)));
+  Object.assign(pl, { rack: extra.splice(0, c.rack), score: 0, ready: false });
+  const shift = (i) => (i >= at ? i + 1 : i);
+  // The state saved to undo the last move needs the new player too.
+  const lm = game.lastMove;
+  for (const o of lm ? [game, lm.snapshot] : [game]) {
+    o.players.splice(at, 0, o === game ? pl : JSON.parse(JSON.stringify(pl)));
+    o.bag = shuffle([...o.bag, ...extra]);
+    o.turn = shift(o.turn);
+  }
+  game.bagTotal += c.rack + extra.length;
+  game.firstTurn = shift(game.firstTurn || 0);
+  game.host = shift(game.host || 0);
+  if (lm) lm.player = shift(lm.player);
+  if (game.vote) {
+    game.vote.by = shift(game.vote.by);
+    game.vote.votes = Object.fromEntries(Object.entries(game.vote.votes).map(([i, v]) => [shift(+i), v]));
+  }
+  if (game.status === 'playing') log(game, `${pl.name} ${back ? 'volvió' : 'se sumó'} y juega en el próximo turno.`, { quip: pick(QUIPS.late) });
+  else log(game, `${pl.name} ${back ? 'volvió' : 'se sumó'} para la próxima partida.`);
+}
+
+// A finished game goes back to the room: same code, same people, same options.
+function reopen(game, p) {
+  game.lastResult = {
+    winners: (game.winners || []).map((i) => game.players[i].name),
+    ranking: game.players.map((pl) => ({ name: pl.name, score: pl.score })).sort((a, b) => b.score - a.score),
+  };
+  game.config = G.normConfig(game.config || {});
+  game.players.forEach((pl) => Object.assign(pl, { rack: [], score: 0, ready: false }));
+  Object.assign(game, {
+    status: 'lobby', bag: [], bagTotal: 0, board: G.emptyBoard(), lastMove: null, lastPlaced: [], scoreless: 0, round: 1,
+    deadline: null, winner: null, winners: null, endReason: null, host: game.host || 0,
+  });
+  log(game, `${game.players[p].name} volvió a abrir la sala. Pónganse listos para la próxima.`);
+}
+
+function say(game, p, text) {
+  text = String(text || '').replace(/\s+/g, ' ').trim().slice(0, 200);
+  if (!text) fail('Escribí algo primero.');
+  limitRate(game.players[p].token);
+  log(game, text, { who: game.players[p].name, by: game.players[p].token });
+}
+// One reaction per player and entry: the same one again removes it.
+function react(game, p, id, emoji) {
+  const e = game.log.find((x) => x.id === id);
+  if (!e || !G.REACTIONS.includes(emoji)) fail('No se pudo reaccionar.');
+  const { token } = game.players[p];
+  limitRate(token);
+  e.r = e.r || {};
+  if (e.r[token] && e.r[token].e === emoji) delete e.r[token];
+  else e.r[token] = { e: emoji, name: game.players[p].name };
+}
+function viewEntry(e, token) {
+  const r = Object.entries(e.r || {});
+  return {
+    id: e.id, t: e.t, text: e.text, who: e.who, big: e.big, quip: e.quip, mine: e.by && e.by === token ? true : undefined,
+    r: r.length ? G.REACTIONS.map((x) => {
+      const by = r.filter(([, v]) => v.e === x);
+      return { e: x, names: by.map(([, v]) => v.name), mine: by.some(([t]) => t === token) };
+    }).filter((x) => x.names.length) : undefined,
+  };
 }
 
 // Old games (before rooms) started as soon as the second player joined.
@@ -218,7 +341,8 @@ function decideWinner(game) {
   const best = game.players.map((pl, i) => (pl.score === top ? i : -1)).filter((i) => i >= 0);
   game.winner = best.length === 1 ? best[0] : -1;
   game.winners = best;
-  log(game, best.length === 1 ? `¡Ganó ${game.players[best[0]].name} con ${top} puntos!` : `¡Empate entre ${names(best.map((i) => game.players[i].name))} con ${top}!`);
+  for (const i of best) game.players[i].wins = (game.players[i].wins || 0) + 1;
+  log(game, best.length === 1 ? `¡Ganó ${game.players[best[0]].name} con ${top} puntos!` : `¡Empate entre ${names(best.map((i) => game.players[i].name))} con ${top}!`, { big: true, quip: pick(QUIPS.win) });
 }
 
 // out: the player who ran out of tiles (or null). reason: 'out' | 'scoreless' | 'target' | 'rounds'
@@ -253,6 +377,12 @@ function advance(game, p) {
   setDeadline(game);
 }
 
+const BIG_MOVE = 25;
+function moveMood(ev, unknown) {
+  const kind = ev.bingo ? 'bingo' : unknown.length ? 'odd' : ev.score >= BIG_MOVE ? 'big' : ev.score <= 4 ? 'small' : null;
+  return kind && { big: ev.bingo || ev.score >= BIG_MOVE || undefined, quip: pick(QUIPS[kind]) };
+}
+
 function play(game, p, tiles) {
   const c = cfg(game);
   if (!Array.isArray(tiles) || tiles.length < 1 || tiles.length > c.rack) fail('Jugada inválida.');
@@ -284,7 +414,7 @@ function play(game, p, tiles) {
   const main = ev.words.filter((w) => w.main).map((w) => w.word);
   game.lastMove = { player: p, words, cross, unknown, score: ev.score, snapshot: snap };
   const desc = main.length ? main.join(', ') + (cross.length ? ` (y cruzó ${cross.join(', ')})` : '') : words.join(', ');
-  log(game, `${pl.name} jugó ${desc} por ${ev.score} puntos${ev.bingo ? ` (¡las ${c.rack} fichas! +${ev.bingoPts})` : ''}.`);
+  log(game, `${pl.name} jugó ${desc} por ${ev.score} puntos${ev.bingo ? ` (¡las ${c.rack} fichas! +${ev.bingoPts})` : ''}.`, moveMood(ev, unknown));
   if (c.win === 'target' && pl.score >= c.target) {
     log(game, `${pl.name} llegó a ${c.target} puntos.`);
     finish(game, p, 'target');
@@ -313,7 +443,7 @@ function exchange(game, p, letters) {
   game.scoreless++;
   game.lastMove = null;
   game.lastPlaced = [];
-  log(game, `${pl.name} cambió ${letters.length} ficha${letters.length > 1 ? 's' : ''}.`);
+  log(game, `${pl.name} cambió ${letters.length} ficha${letters.length > 1 ? 's' : ''}.`, { quip: pick(QUIPS.swap) });
   advance(game, p);
 }
 
@@ -321,7 +451,8 @@ function pass(game, p, why) {
   game.scoreless++;
   game.lastMove = null;
   game.lastPlaced = [];
-  log(game, why === 'time' ? `A ${game.players[p].name} se le acabó el tiempo: pasa.` : `${game.players[p].name} pasó.`);
+  const { name } = game.players[p];
+  log(game, why === 'time' ? `A ${name} se le acabó el tiempo: pasa.` : why === 'away' ? `${name} no está: se saltea su turno.` : `${name} pasó.`, { quip: pick(QUIPS[why === 'time' ? 'time' : why === 'away' ? 'time' : 'pass']) });
   advance(game, p);
 }
 
@@ -332,7 +463,6 @@ function challenge(game, p) {
   const lm = game.lastMove;
   if (!cfg(game).challenges) fail('En esta sala no se pueden rechazar jugadas.');
   if (!lm || lm.player === p) fail('No hay jugada para rechazar.');
-  if (game.next) fail('Ya empezó la revancha.');
   if (lm.upheld) fail('Esa jugada ya se votó y quedó.');
   if (game.players.length === 2) return reject(game, `${game.players[p].name} rechazó`);
   // Nobody plays during a vote and the turn clock is paused.
@@ -369,7 +499,7 @@ function reject(game, text) {
   game.lastPlaced = [];
   game.scoreless++;
   const other = game.players[lm.player].name;
-  log(game, `${text} ${lm.words.join(', ')}. Las fichas vuelven a ${other}, que pierde el turno.`);
+  log(game, `${text} ${lm.words.join(', ')}. Las fichas vuelven a ${other}, que pierde el turno.`, { quip: pick(QUIPS.reject) });
   // play continues with whoever follows the author of the move (with two, the one who rejected)
   advance(game, lm.player);
 }
@@ -377,6 +507,7 @@ function reject(game, text) {
 // Timed turns: an expired turn is passed automatically (checked whenever someone polls).
 // The next player gets their full time.
 function tick(game) {
+  if (game.status === 'lobby') return maybeStart(game); // someone may have disconnected
   if (game.vote) {
     if (Date.now() <= game.vote.until) return false;
     settleVote(game, true);
@@ -388,11 +519,20 @@ function tick(game) {
 }
 
 // In the room: join, leave, kick, configure, ready.
-function lobbyJoin(game, name) {
-  const pl = { name: cleanName(name), token: newToken(), rack: [], score: 0, ready: false };
-  game.players.push(pl);
-  log(game, `${pl.name} entró a la sala.`);
+function joinRoom(game, name) {
+  if (game.locked) fail('La sala está cerrada: no entra nadie más.');
+  const pl = newPlayer(name);
+  touch(pl.token);
+  if (game.status === 'lobby') { game.players.push(pl); log(game, `${pl.name} entró a la sala.`); }
+  else joinRunning(game, pl);
   return pl.token;
+}
+// Back from being away: same seat, name and wins.
+function comeBack(game, token) {
+  const [pl] = game.away.splice(game.away.findIndex((x) => x.token === token), 1);
+  pl.ready = false;
+  if (game.status === 'lobby') { game.players.push(pl); log(game, `${pl.name} volvió a la sala.`); }
+  else joinRunning(game, pl, true);
 }
 function removePlayer(game, i, text) {
   const wasHost = game.host === i;
@@ -420,7 +560,7 @@ function clockIn(game) {
   return t ? Math.max(0, t - Date.now()) : null;
 }
 
-function view(game, p) {
+function view(game, p, token) {
   const lm = game.lastMove;
   const c = cfg(game);
   return {
@@ -428,13 +568,15 @@ function view(game, p) {
     config: c, legacy: !game.config, host: game.host || 0, configRev: game.configRev || 0,
     bag: game.bag.length, bagTotal: game.bagTotal || 100, round: game.round || 1,
     deadlineIn: clockIn(game),
-    players: game.players.map((pl) => ({ name: pl.name, score: pl.score, tiles: pl.rack.length, ready: !!pl.ready })),
+    players: game.players.map((pl) => ({ name: pl.name, score: pl.score, tiles: pl.rack.length, ready: !!pl.ready, wins: pl.wins || 0 })),
+    online: game.players.map(isOnline), away: !!token && game.away.some((pl) => pl.token === token),
+    gameNo: game.gameNo || 0, locked: !!game.locked, lastResult: game.lastResult || null,
     rack: p >= 0 ? game.players[p].rack : [],
-    board: game.board, lastPlaced: game.lastPlaced, log: game.log.slice(-60),
+    board: game.board, lastPlaced: game.lastPlaced, log: game.log.slice(-80).map((e) => viewEntry(e, token)),
     lastMove: lm ? { player: lm.player, words: lm.words, cross: lm.cross || [], unknown: lm.unknown || [], score: lm.score, upheld: !!lm.upheld } : null,
     vote: game.vote ? { by: game.vote.by, votes: game.vote.votes, needed: G.rejectNeeded(game.players.length) } : null,
     scoreless: game.scoreless, scorelessLimit: scorelessLimit(game),
-    canChallenge: p >= 0 && c.challenges && !!lm && lm.player !== p && !game.next && !game.vote && !lm.upheld &&
+    canChallenge: p >= 0 && c.challenges && !!lm && lm.player !== p && !game.vote && !lm.upheld &&
       (game.config ? game.status !== 'lobby' : game.status === 'finished' || game.turn === p),
     winner: game.winner, winners: game.winners || (game.winner >= 0 ? [game.winner] : []), endReason: game.endReason || null, next: game.next,
   };
@@ -496,14 +638,15 @@ async function handleApi(req, res, url) {
   if (parts[1] !== 'games' || !parts[2]) return send(res, 404, { error: 'No encontrado' });
   const game = await getGame(parts[2]);
   if (!game) return send(res, 404, { error: 'No existe ninguna sala con ese código.' });
-  const p = token ? game.players.findIndex((pl) => pl.token === token) : -1;
+  const seat = (t) => (t ? game.players.findIndex((pl) => pl.token === t) : -1);
+  if (seat(token) >= 0) touch(token);
   const action = parts[3];
 
   if (req.method === 'GET' && !action) {
     if (tick(game)) { game.version++; await persist(game); }
     const since = Number(url.searchParams.get('since'));
-    if (since && since === game.version) return send(res, 200, { unchanged: true, version: game.version, deadlineIn: clockIn(game) });
-    return send(res, 200, view(game, p));
+    if (since && since === game.version) return send(res, 200, { unchanged: true, version: game.version, deadlineIn: clockIn(game), online: game.players.map(isOnline) });
+    return send(res, 200, view(game, seat(token), token));
   }
   if (req.method !== 'POST') return send(res, 405, { error: 'Método no permitido' });
 
@@ -511,50 +654,52 @@ async function handleApi(req, res, url) {
   // saved separately: if the action then fails, the timeout still counts
   if (tick(game)) { game.version++; await persist(game); }
   const before = JSON.stringify(game);
+  const p = seat(token);
   let extra = {};
-  let me = p;
+  let me = token;
   try {
     if (action === 'join') {
-      if (p >= 0) return send(res, 200, { ...view(game, p), token });
-      if (game.status === 'lobby') extra.token = lobbyJoin(game, body.name);
-      else if (game.status === 'waiting') extra.token = legacyJoin(game, body.name);
-      else fail('La partida ya empezó. Podés mirarla, pero no sumarte.');
-      me = game.players.findIndex((pl) => pl.token === extra.token);
-    } else if (action === 'rematch') {
+      if (p >= 0) return send(res, 200, { ...view(game, p, token), token });
+      if (token && game.away.some((pl) => pl.token === token)) { touch(token); comeBack(game, token); extra.token = token; }
+      else extra.token = game.status === 'waiting' ? legacyJoin(game, body.name) : joinRoom(game, body.name);
+      me = extra.token;
+    } else if (action === 'lobby') {
       if (p < 0) fail('No sos parte de esta partida.');
       if (game.status !== 'finished') fail('La partida todavía no terminó.');
       if (game.vote) fail('Esperá a que termine la votación.');
-      if (!game.next) {
-        const host = game.config ? game.host || 0 : p;
-        const room = await createRoom(game.players, game.config || {}, host);
-        room.players.forEach((pl) => (pl.ready = false));
-        log(room, `Revancha de la sala ${game.id}. Pónganse listos para arrancar.`);
-        await persist(room);
-        cache.set(room.id, Promise.resolve(room));
-        game.next = room.id;
-        log(game, `${game.players[p].name} armó la revancha.`);
+      reopen(game, p);
+    } else if (action === 'chat' || action === 'react' || action === 'lock') {
+      if (p < 0) fail('No estás en esta sala.');
+      if (action === 'chat') say(game, p, body.text);
+      else if (action === 'react') react(game, p, body.id, body.emoji);
+      else {
+        if (p !== (game.host || 0)) fail('Solo quien armó la sala puede cerrarla.');
+        if (game.locked !== !!body.locked) log(game, `${game.players[p].name} ${body.locked ? 'cerró la sala: no entra nadie más' : 'abrió la sala de nuevo'}.`);
+        game.locked = !!body.locked;
       }
-      extra.next = game.next;
     } else if (game.status === 'lobby') {
       if (p < 0) fail('No estás en esta sala.');
       if (action === 'ready') { game.players[p].ready = !!body.ready; maybeStart(game); }
       else if (action === 'config') setConfig(game, p, body.config);
-      else if (action === 'leave') { removePlayer(game, p, '$ salió de la sala.'); me = -1; }
+      else if (action === 'leave') removePlayer(game, p, '$ salió de la sala.');
       else if (action === 'kick') {
         if (p !== game.host) fail('Solo quien armó la sala puede sacar jugadores.');
         const i = Number(body.player);
         if (!Number.isInteger(i) || i < 0 || i >= game.players.length || i === p) fail('Jugador inválido.');
         removePlayer(game, i, `${game.players[p].name} sacó a $ de la sala.`);
-        if (i < p) me = p - 1;
       } else return send(res, 404, { error: 'Acción desconocida' });
     } else {
       if (p < 0) fail('No sos parte de esta partida.');
-      const free = action === 'challenge' || action === 'vote';
+      const free = action === 'challenge' || action === 'vote' || action === 'skip';
       if (game.vote && !free) fail('Hay una votación en curso: primero se decide la última jugada.');
       if (game.vote && action === 'challenge') body.reject = true; // two rejected at once: the second one counts as a vote
       if (game.status !== 'playing' && !free) fail('La partida no está en curso.');
       if (!free && game.turn !== p) fail('No es tu turno.');
-      if (action === 'play') play(game, p, body.tiles);
+      if (action === 'skip') {
+        if (game.status !== 'playing' || game.vote) fail('Ahora no se puede saltear.');
+        if (isOnline(game.players[game.turn])) fail('Sigue conectado: hay que esperar que juegue.');
+        pass(game, game.turn, 'away');
+      } else if (action === 'play') play(game, p, body.tiles);
       else if (action === 'exchange') exchange(game, p, body.letters);
       else if (action === 'pass') pass(game, p);
       else if (action === 'vote' || (action === 'challenge' && game.vote)) castVote(game, p, !!body.reject);
@@ -569,7 +714,7 @@ async function handleApi(req, res, url) {
   }
   game.version++;
   await persist(game);
-  return send(res, 200, { ...view(game, me), ...extra });
+  return send(res, 200, { ...view(game, seat(me), me), ...extra });
 }
 
 const server = http.createServer(async (req, res) => {

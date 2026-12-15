@@ -258,3 +258,49 @@ main:has(#game:not([hidden])) { max-width: none; }
 .turnbar .vbtns .btn { flex: 1; padding: 10px 12px; border: 1px solid var(--line); }
 .turnbar .vbtns .btn.danger { background: #c62828; color: #fff; border-color: #c62828; }
 .turnbar .vbtns .btn:disabled { opacity: .75; }
+
+/* ---------------------------------------------------------------- chat and game log */
+.chat-head { display: flex; justify-content: space-between; align-items: center; }
+.chat-close, .chat-btn { display: none; }
+.chat .log { max-height: 340px; min-height: 90px; }
+.chat .log li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 6px; padding: 5px 4px; }
+.chat .log li:first-child { border-bottom: 0; }
+.ctext { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.log .ev .ctext { color: var(--muted); }
+.log .msg .ctext { color: var(--ink); }
+.log .msg b { color: var(--frame); }
+.log .msg.mine b { color: var(--accent); }
+.log .big { background: #fbf3dc; border-radius: 8px; box-shadow: inset 3px 0 0 #d6a93a; padding-left: 10px !important; }
+.log .big .ctext { color: var(--ink); font-weight: 600; }
+.quip { display: block; font-style: italic; font-weight: 400; font-size: 13px; color: var(--muted); }
+.rxs { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 3px; }
+.rx { border: 1px solid var(--line); background: #fff; color: var(--ink); border-radius: 999px; padding: 1px 8px; font-size: 13px; font-weight: 400; cursor: pointer; touch-action: manipulation; }
+.rx.on { border-color: var(--accent); background: #eef6f1; }
+.rx:disabled { cursor: default; }
+.rx-add { border: 0; background: none; color: var(--muted); padding: 2px 4px; font-size: 14px; line-height: 1.2; opacity: .5; cursor: pointer; filter: grayscale(1); touch-action: manipulation; }
+.rx-add:hover, .rx-add[aria-expanded="true"] { opacity: 1; filter: none; }
+.rx-pick { flex: 0 0 100%; display: flex; gap: 4px; margin-top: 4px; }
+.rx-pick button { flex: 1; max-width: 52px; border: 1px solid var(--line); background: #fff; border-radius: 8px; font-size: 20px; line-height: 1; padding: 7px 0; cursor: pointer; touch-action: manipulation; }
+.rx-pick button:hover { border-color: var(--accent); }
+.chat-form { display: flex; gap: 8px; margin-top: 10px; }
+.chat-form input { flex: 1; min-width: 0; padding: 9px 12px; font-size: 16px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
+.badge { background: var(--warn); color: #fff; border-radius: 999px; font-size: 12px; font-weight: 700; min-width: 19px; line-height: 19px; padding: 0 5px; text-align: center; }
+.chat-shade { position: fixed; inset: 0; background: rgba(20,20,15,.35); z-index: 44; }
+@media (max-width: 899px) {
+  .chat-btn { display: inline-flex; padding: 5px 12px; font-size: 14px; }
+  .chat { display: none; }
+  .chat.open { display: flex; flex-direction: column; position: fixed; left: 0; right: 0; bottom: 0; height: 70vh; height: 70dvh; margin: 0; border-radius: 16px 16px 0 0; z-index: 45; padding-bottom: max(14px, env(safe-area-inset-bottom)); box-shadow: 0 -8px 30px rgba(0,0,0,.2); }
+  .chat.open .log { flex: 1; max-height: none; min-height: 0; font-size: 15px; }
+  .chat-close { display: block; border: 0; background: none; color: var(--muted); font-size: 18px; padding: 4px 10px; margin: -6px -8px 0 0; cursor: pointer; }
+  .rx { padding: 3px 10px; font-size: 14px; }
+  .rx-add { font-size: 17px; padding: 4px 6px; }
+  .rx-pick button { padding: 10px 0; font-size: 22px; max-width: none; }
+}
+
+/* the same room after a game */
+.room-head .room-game { color: var(--frame); font-size: 15px; margin: 0 0 4px; }
+.locked { color: var(--warn); font-size: 14px; margin: 10px 0 0; }
+.last-result { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14.5px; }
+.wins { font-size: 13px; white-space: nowrap; }
+.lplayers li.off { opacity: .55; }
+.player.off .name { color: var(--muted); }
