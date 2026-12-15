@@ -89,12 +89,43 @@ function pickLetter() {
   }
   return modal('¿Qué letra querés que sea el comodín?', [{ label: 'Cancelar', value: null }], grid);
 }
-const modalOpen = () => !$('#modal').hidden;
+const modalOpen = () => !$('#modal').hidden || rulesOpen();
+
+// The rules open on top of everything and never take room on the page.
+const rulesEl = $('#rules');
+const rulesOpen = () => !rulesEl.hidden;
+const hasGoal = () => !!S.g && (S.g.status === 'playing' || S.g.status === 'finished');
+let rulesFrom = null; // what had the focus before
+function openRules(on, tab = 'how') {
+  if (on === rulesOpen()) return;
+  if (on) { rulesFrom = document.activeElement; rulesTab(tab); }
+  rulesEl.hidden = !on;
+  for (const s of ['.top', 'main', '#panel']) $(s).inert = on; // the keyboard stays inside
+  if (on) $('#rules .box').focus();
+  else if (rulesFrom && rulesFrom.isConnected) rulesFrom.focus({ preventScroll: true });
+}
+function rulesTab(tab) {
+  if (!hasGoal()) tab = 'how';
+  $('#rulesTabs').hidden = !hasGoal();
+  for (const b of $('#rulesTabs').children) b.setAttribute('aria-selected', String(b.dataset.tab === tab));
+  $('#howBody').hidden = tab !== 'how';
+  $('#goalBody').hidden = tab !== 'goal';
+  $('#rules .rules-body').scrollTop = 0;
+}
+$('#rulesBtn').onclick = $('#panelRulesBtn').onclick = $('#homeRules').onclick = () => openRules(true);
+$('#rulesClose').onclick = () => openRules(false);
+rulesEl.onclick = (e) => { if (e.target === rulesEl) openRules(false); };
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !rulesOpen() || !$('#modal').hidden) return;
+  e.stopImmediatePropagation();
+  openRules(false);
+}, true);
+$('#rulesTabs').onclick = (e) => { const b = e.target.closest('[data-tab]'); if (b) rulesTab(b.dataset.tab); };
 function show(section) {
   for (const s of ['home', 'lobby', 'game', 'missing']) $('#' + s).hidden = s !== section;
   S.section = section;
   const inRoom = section === 'lobby' || section === 'game';
-  $('#chatBtn').hidden = $('#menuBtn').hidden = !inRoom;
+  $('#chatBtn').hidden = $('#menuBtn').hidden = $('#rulesBtn').hidden = !inRoom;
   document.documentElement.classList.toggle('in-room', inRoom);
 }
 
@@ -109,8 +140,9 @@ function route() {
   if (S.ctl) S.ctl.abort();
   openChat(false);
   openPanel(false);
+  openRules(false);
   $('#roomInfo').textContent = 'Sala'; $('#roomSub').hidden = true;
-  for (const b of ['#copyGameLink', '#panelDanger', '#panelGoal']) $(b).hidden = true;
+  for (const b of ['#copyGameLink', '#panelDanger']) $(b).hidden = true;
   $('#chatLog').innerHTML = ''; $('#chatLog')._html = null; $('#chatBadge').hidden = true;
   document.title = 'Palabrazo';
   if (!id) return renderHome();
@@ -544,18 +576,11 @@ function renderPanel() {
   $('#lockRoom').classList.toggle('danger', !g.locked);
   $('#leaveRoom').hidden = !lobby || g.you < 0;
   $('#panelDanger').hidden = $('#lockRoom').hidden && $('#leaveRoom').hidden;
-  $('#panelGoal').hidden = lobby || g.status === 'waiting';
 }
-$('#panelRules').append($('.rules ul').cloneNode(true));
 $('#menuBtn').onclick = () => openPanel(!panelOpen());
 $('#panelClose').onclick = $('#panelShade').onclick = () => openPanel(false);
 panel.addEventListener('click', (e) => { if (e.target.closest('.btn')) openPanel(false); });
-$('#goal').onclick = () => {
-  const docked = getComputedStyle(panel).visibility === 'visible' && !panelOpen();
-  $('#panelGoal').open = docked ? !$('#panelGoal').open : true;
-  if (!docked) openPanel(true);
-  $('#panelGoal').scrollIntoView({ block: 'nearest' });
-};
+$('#goal').onclick = () => openRules(true, 'goal');
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || !panelOpen() || modalOpen()) return;
   e.stopImmediatePropagation();
@@ -992,26 +1017,26 @@ const END_TXT = {
 function renderGoal() {
   const g = S.g, c = g.config;
   const el = $('#goal');
-  el.hidden = g.status === 'waiting' || g.status === 'lobby';
+  el.hidden = !hasGoal();
   if (el.hidden) return;
   const sorted = [...g.players].sort((a, b) => b.score - a.score);
   const lead = sorted.length < 2 ? '' : sorted[0].score === sorted[1].score ? 'Van empatados arriba.' : `${esc(sorted[0].name)} va primero por ${sorted[0].score - sorted[1].score}.`;
   let parts = [], hot = false, pct;
   if (g.status === 'finished') {
     const why = g.endReason === 'target' ? `alguien llegó a ${c.target} puntos` : END_TXT[g.endReason] || 'terminó la partida';
-    parts.push(`Partida terminada: ${why}`);
+    parts.push(`Terminó: ${why}`);
   } else {
-    parts.push('🏁 ' + winText(c));
-    if (c.win === 'rounds') { parts.push(`ronda <b>${g.round}</b> de ${c.rounds}`); hot = g.round >= c.rounds; pct = ((g.round - 1) / c.rounds) * 100; }
-    if (Game.winMode(c) === 'target') { parts.push(`${esc(sorted[0].name)} tiene <b>${sorted[0].score}</b>`); hot = sorted[0].score >= c.target * 0.8; pct = (sorted[0].score / c.target) * 100; }
-    if (g.bag > 0) parts.push(`quedan <b>${g.bag}</b> fichas en la bolsa`);
-    else { hot = true; parts.push('<b>bolsa vacía</b>: el primero que use todas sus fichas termina'); }
-    if (g.scoreless * 2 >= g.scorelessLimit) { hot = true; parts.push(`<b>${g.scoreless} de ${g.scorelessLimit}</b> turnos seguidos sin puntos`); }
+    // just the score of the race, in one line: how it works is in the rules
+    if (c.win === 'rounds') { parts.push(`Ronda <b>${g.round}</b> de ${c.rounds}`); hot = g.round >= c.rounds; pct = ((g.round - 1) / c.rounds) * 100; }
+    if (Game.winMode(c) === 'target') { parts.push(`${sorted[1] && sorted[1].score === sorted[0].score ? 'Empate' : esc(sorted[0].name)} <b>${sorted[0].score}</b> de ${c.target}`); hot = sorted[0].score >= c.target * 0.8; pct = (sorted[0].score / c.target) * 100; }
+    if (g.bag > 0) parts.push(`<b>${g.bag}</b> en la bolsa`);
+    else { hot = true; parts.push('<b>bolsa vacía</b>'); }
+    if (g.scoreless * 2 >= g.scorelessLimit) { hot = true; parts.push(`<b>${g.scoreless}/${g.scorelessLimit}</b> sin puntos`); }
     if (pct === undefined) pct = (1 - g.bag / (g.bagTotal || 100)) * 100;
   }
   el.classList.toggle('hot', hot);
   pct = Math.max(0, Math.min(100, Math.round(pct || 0)));
-  const html = `<span class="sum-txt">${parts.join(' · ')}</span>` + (g.status === 'playing' ? `<span class="meter" title="${pct}%"><i style="width:${pct}%"></i></span>` : '');
+  const html = `<span class="goal-ico">🏁</span><span class="sum-txt">${parts.join(' · ')}</span>` + (g.status === 'playing' ? `<span class="meter" title="${pct}%"><i style="width:${pct}%"></i></span>` : '');
   if (el._html !== html) { el.innerHTML = html; el._html = html; }
   const noPen = Game.winMode(c) !== 'classic' ? ` (si termina por ${c.win === 'rounds' ? 'rondas' : 'puntaje'}, no se resta nada)` : '';
   $('#goalBody').innerHTML = `<ul>
@@ -1027,6 +1052,7 @@ function render() {
   showLive();
   renderChat();
   renderPanel();
+  if (rulesOpen() && hasGoal() === $('#rulesTabs').hidden) rulesTab('how'); // the game started or ended meanwhile
   if (S.g.status === 'lobby') return renderLobby();
   if (G && G.t === 'tile' && G.started) return; // redrawn when the tile is dropped
   renderTurn();
@@ -1308,7 +1334,7 @@ document.addEventListener('keydown', (e) => {
   if (e.target.closest && e.target.closest('input, textarea, .chat')) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key;
-  if (panelOpen() || ((k === 'Enter' || k === ' ') && e.target.closest && e.target.closest('.panel, .menu-btn, .goal'))) return;
+  if (panelOpen() || ((k === 'Enter' || k === ' ') && e.target.closest && e.target.closest('.panel, .menu-btn, .rules-btn, .goal'))) return;
   if (k === 'Enter') { e.preventDefault(); doPlay(); return; }
   if (k === 'Escape') { recall(); return; }
   if (k === 'Backspace') {
