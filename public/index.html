@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Palabrazo</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><rect x='2' y='2' width='28' height='28' rx='6' fill='%23f3d9a4' stroke='%237a5a35' stroke-width='2'/><text x='16' y='23' font-size='18' font-family='Georgia' font-weight='700' text-anchor='middle' fill='%233b2a1a'>P</text></svg>">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+<header class="top">
+  <a href="#" class="brand">Palabrazo</a>
+  <span id="netStatus" class="net"></span>
+</header>
+
+<main>
+  <!-- Home -->
+  <section id="home" hidden>
+    <div class="card hero">
+      <h1>Palabrazo</h1>
+      <p class="sub">Armá palabras en español con tus fichas. De 2 jugadores en adelante, cada uno desde su compu o celular.</p>
+      <label class="field">Tu nombre
+        <input id="homeName" maxlength="20" autocomplete="nickname" placeholder="Ej: Agus">
+      </label>
+      <label class="field tight" for="homeCode">Código de la sala</label>
+      <div class="codejoin">
+        <input id="homeCode" maxlength="4" autocomplete="off" autocapitalize="characters" spellcheck="false" placeholder="ABCD" aria-label="Código de la sala">
+        <button id="codeBtn" class="btn primary">Entrar</button>
+      </div>
+      <div class="or"><span id="createOr">o armá una sala nueva</span></div>
+      <button id="createBtn" class="btn big">Armar una sala</button>
+    </div>
+    <div class="card" id="myGamesCard" hidden>
+      <h2>Tus partidas</h2>
+      <ul id="myGames" class="games"></ul>
+    </div>
+    <details class="card rules">
+      <summary>Cómo se juega</summary>
+      <ul>
+        <li>Uno arma la sala y les pasa el link de la sala, o el código de 4 letras para que lo pongan en el inicio. En la sala se elige la configuración y cada uno toca <b>Estoy listo</b>: cuando está listo el 75% de los que entraron, arranca la partida.</li>
+        <li>Cada uno tiene 7 fichas (se puede cambiar en la sala). En tu turno ponés fichas en una sola fila o columna formando palabras con lo que ya está en el tablero.</li>
+        <li>La primera palabra tiene que pasar por la ★ del centro. Después, cada jugada se tiene que conectar con fichas ya puestas.</li>
+        <li>El tablero no tiene bordes: crece a medida que se juega.</li>
+        <li>Se suman todas las palabras que se forman, también las <b>cruzadas</b>: si una ficha nueva queda pegada a otras, forma otra palabra y esa también tiene que existir. Antes de jugar se marcan en naranja. <b>L×2/L×3</b> multiplican la letra, <b>P×2/P×3</b> la palabra entera (solo las fichas nuevas).</li>
+        <li>Usar todas tus fichas en una jugada da <b>+50</b> (configurable). El comodín vale 0 y puede ser cualquier letra.</li>
+        <li><b>Diccionario:</b> vale cualquier palabra del español, con sus conjugaciones (también de vos), plurales, preposiciones y extranjerismos de uso común como <i>rugby</i>. No valen nombres propios, marcas, siglas ni abreviaturas. Las tildes no cuentan. Si una palabra no está, se marca en rojo mientras la armás. En la sala se puede poner estricto, que solo avise, o sacarlo.</li>
+        <li><b>Rechazar una jugada:</b> antes de que se juegue la siguiente, se puede rechazar la última. Las fichas vuelven al atril y se pierde el turno. De a dos es directo; con más jugadores <b>se vota</b> y hacen falta 2/3 de los demás, sin contar a quien jugó. Cada palabra tiene link a la RAE para ver qué significa.</li>
+        <li><b>Cómo se gana</b> se elige en la sala: más puntos cuando se acaban las fichas, el primero en llegar a un puntaje, o más puntos después de una cantidad de rondas.</li>
+        <li>Siempre termina si la bolsa está vacía y alguien usa todas sus fichas (suma lo que les quedó a los demás, que lo restan), o después de 3 turnos sin puntos por jugador seguidos (pasar, cambiar o jugadas rechazadas): ahí cada uno resta sus fichas.</li>
+        <li>Arrastrá las fichas al tablero, o tocá una ficha y después una casilla. Pellizcá (o usá la rueda del mouse o los botones − +) para hacer zoom, y arrastrá el tablero para moverte.</li>
+        <li>En compu: hacé clic en una casilla y escribí con el teclado (Espacio cambia → / ↓, Enter juega, Esc recoge).</li>
+      </ul>
+    </details>
+  </section>
+
+  <!-- Room -->
+  <section id="lobby" hidden>
+    <div class="lobby">
+      <div class="lobby-bar">
+        <a href="#" class="btn">← Volver al inicio</a>
+        <button id="leaveRoom" class="btn danger" hidden>Salir de la sala</button>
+      </div>
+      <div class="l-main">
+        <div class="card room-head">
+          <div class="room-label">Código de la sala</div>
+          <div id="roomCode" class="room-code"></div>
+          <p class="muted">Pasales este link y entran directo, o que pongan el código en el inicio.</p>
+          <div class="linkbox"><input id="roomLink" readonly aria-label="Link de la sala"></div>
+          <div class="row center">
+            <button id="copyRoomLink" class="btn">Copiar link</button>
+            <button id="shareRoom" class="btn" hidden>Compartir…</button>
+          </div>
+        </div>
+        <div id="lobbyJoin" class="card join" hidden>
+          <h2>Entrar a la sala</h2>
+          <label class="field">Tu nombre
+            <input id="lobbyName" maxlength="20" autocomplete="nickname">
+          </label>
+          <button id="lobbyJoinBtn" class="btn primary big">Entrar</button>
+        </div>
+        <div class="card">
+          <h2>Jugadores <span id="lobbyCount" class="count"></span></h2>
+          <button id="readyBtn" class="btn primary big" hidden></button>
+          <div id="readyInfo" class="ready-info"></div>
+          <ul id="lobbyPlayers" class="lplayers"></ul>
+        </div>
+      </div>
+      <div class="l-cfg">
+        <div class="card">
+          <h2>Configuración</h2>
+          <p id="cfgNote" class="muted cfg-note"></p>
+          <div id="cfgForm" class="cfg"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Game -->
+  <section id="game" hidden>
+    <div class="layout">
+      <div class="a-turn">
+        <div id="players" class="players"></div>
+        <div id="turnbar" class="turnbar"></div>
+        <details id="goal" class="goal"><summary id="goalSum"></summary><div id="goalBody"></div></details>
+        <div id="joinCard" class="card join" hidden>
+          <h2 id="joinTitle">Te invitaron a jugar</h2>
+          <label class="field">Tu nombre
+            <input id="joinName" maxlength="20" autocomplete="nickname">
+          </label>
+          <button id="joinBtn" class="btn primary">Unirme</button>
+        </div>
+      </div>
+      <div class="a-board">
+        <div id="boardVp" class="board-vp">
+          <div id="board" class="board" aria-label="Tablero"></div>
+        </div>
+        <div class="boardbar">
+          <div id="preview" class="preview"></div>
+          <div class="zoom" role="group" aria-label="Zoom del tablero">
+            <button class="zbtn" data-z="out" title="Alejar" aria-label="Alejar">&minus;</button>
+            <button class="zbtn" data-z="in" title="Acercar" aria-label="Acercar">+</button>
+            <button class="zbtn" data-z="fit" title="Ver el tablero entero" aria-label="Ver el tablero entero">&#x2922;</button>
+          </div>
+        </div>
+      </div>
+      <div class="a-play">
+        <div id="rackWrap" class="rack-wrap">
+          <div id="rack" class="rack"></div>
+        </div>
+        <div id="controls" class="controls"></div>
+      </div>
+      <aside class="a-side">
+        <div id="inviteCard" class="card" hidden>
+          <h2>Invitá a tu amiga</h2>
+          <p>Mandale este link. La partida arranca cuando se una.</p>
+          <div class="linkbox"><input id="inviteLink" readonly></div>
+          <div class="row">
+            <button id="copyInvite" class="btn">Copiar link</button>
+            <button id="shareInvite" class="btn" hidden>Compartir…</button>
+          </div>
+        </div>
+        <div id="lastCard" class="card" hidden>
+          <h2>Última jugada</h2>
+          <div id="lastMove"></div>
+        </div>
+        <div class="card">
+          <h2>Historial</h2>
+          <ol id="log" class="log"></ol>
+        </div>
+        <div class="card small">
+          <button id="deviceLink" class="linkbtn" hidden>Abrir esta partida en otro dispositivo</button>
+          <a href="#" class="linkbtn">← Volver al inicio</a>
+        </div>
+      </aside>
+    </div>
+  </section>
+
+  <section id="missing" hidden>
+    <div class="card hero">
+      <h1>No encontramos esa sala</h1>
+      <p>Revisá el código o el link, o armá una nueva.</p>
+      <a class="btn primary" href="#">Ir al inicio</a>
+    </div>
+  </section>
+</main>
+
+<div id="modal" class="modal" hidden>
+  <div class="box" role="dialog" aria-modal="true">
+    <p id="modalMsg"></p>
+    <div id="modalBody"></div>
+    <div id="modalBtns" class="row end"></div>
+  </div>
+</div>
+<div id="toast" class="toast" hidden></div>
+
+<script src="/game.js"></script>
+<script src="/app.js"></script>
+</body>
+</html>
