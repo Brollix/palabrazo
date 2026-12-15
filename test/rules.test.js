@@ -70,3 +70,11 @@ test('players needed to start and votes needed to reject', () => {
 test('invalid options fall back to the defaults', () => {
   assert.deepEqual(G.normConfig({ rack: 1000, target: 7, win: 'rounds', bag: 'small' }), G.DEFAULTS);
 });
+
+test('the estimated length grows with the turn time, the players and the target', () => {
+  const time = (n, c) => G.gameTime({ ...G.DEFAULTS, ...c }, n);
+  assert.equal(time(4, { turnTime: 0 }), 0);
+  assert.equal(time(4, { turnTime: 60, target: 200 }), 10 * 4 * 60);
+  assert.equal(time(1, { turnTime: 60 }), time(2, { turnTime: 60 }));
+  assert.ok(time(2, { turnTime: 60, target: 300 }) > time(2, { turnTime: 60, target: 100 }));
+});

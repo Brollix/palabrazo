@@ -202,6 +202,11 @@
     return out;
   }
   const bagSize = (cfg, players) => Object.values(bagCounts(cfg, players)).reduce((s, n) => s + n, 0);
+  // Turns each player takes until somebody reaches the target, for casual players. Measured with
+  // tools/simulate-bag.js: the number of players and the rack size barely change it.
+  const roundsFor = (cfg) => Math.ceil(cfg.target / 20);
+  // How long a game lasts if everybody uses all of their time, in seconds. 0 without a turn limit.
+  const gameTime = (cfg, players) => roundsFor(cfg) * Math.max(2, players) * cfg.turnTime;
   // Ready players needed to start: 75% rounded up, at least 2.
   const readyNeeded = (n) => Math.max(2, Math.ceil(n * 0.75));
   // Votes needed to reject a move: 2/3 of the other players (n = all players, author included).
@@ -209,6 +214,6 @@
 
   return {
     CENTER, RACK, BINGO, LIMIT, TILES, VALUES, LETTERS, premium, key, cellAt, emptyBoard, isEmptyBoard, inLimit, bounds, fromGrid, evaluateMove,
-    REACTIONS, OPTIONS, DEFAULTS, LEGACY, normConfig, winMode, moveOpts, canReject, bagCounts, bagSize, readyNeeded, rejectNeeded,
+    REACTIONS, OPTIONS, DEFAULTS, LEGACY, normConfig, winMode, moveOpts, canReject, bagCounts, bagSize, roundsFor, gameTime, readyNeeded, rejectNeeded,
   };
 });

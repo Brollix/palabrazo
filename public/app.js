@@ -294,7 +294,7 @@ const canShare = () => !!navigator.share && matchMedia('(hover: none) and (point
 const CFG_UI = [
   { k: 'target', label: 'Puntaje para ganar', hint: (c, n) => `${winText(c)}. La bolsa se calcula sola: <b>${Game.bagSize(c, n)}</b> fichas para ${Math.max(2, n)} jugadores.` },
   { k: 'rack', label: 'Fichas en el atril' },
-  { k: 'turnTime', label: 'Tiempo por turno', fmt: (v) => (v ? (v % 60 ? v + ' s' : v / 60 + ' min') : 'Sin límite') },
+  { k: 'turnTime', label: 'Tiempo por turno', fmt: (v) => (v ? (v % 60 ? v + ' s' : v / 60 + ' min') : 'Sin límite'), hint: timeText },
   { k: 'blanks', label: 'Comodines', fmt: (v, c, n) => (v ? `${{ 2: 'Normal', 4: 'Muchos' }[v]} (${Game.bagCounts({ ...c, blanks: v }, n)['?']})` : 'Ninguno') },
   { k: 'bingo', label: 'Premio por usar todas las fichas', fmt: (v) => (v ? '+' + v : 'Sin premio') },
   { k: 'dict', label: 'Diccionario', opts: { strict: 'Estricto', warn: 'Solo avisa', off: 'Sin diccionario' }, hint: (c) => DICT_TXT[c.dict] },
@@ -304,6 +304,12 @@ const DICT_TXT = {
   warn: 'Marca las palabras que no encuentra, pero deja jugarlas. Los demás pueden rechazar la jugada.',
   off: 'No revisa nada: deciden ustedes, rechazando jugadas.',
 };
+function timeText(c, n) {
+  if (!c.turnTime) return '';
+  const min = Math.max(5, Math.round(Game.gameTime(c, n) / 300) * 5), h = Math.floor(min / 60), m = min % 60;
+  const time = [h && `${h} h`, m && `${m} min`].filter(Boolean).join(' ');
+  return `Duración estimada: <b>${time}</b> si todos usan todo su tiempo (${Math.max(2, n)} jugadores, unos ${Game.roundsFor(c)} turnos cada uno).`;
+}
 function winText(c) {
   if (Game.winMode(c) === 'target') return `Gana el primero que llega a <b>${c.target}</b> puntos`;
   if (c.win === 'rounds') return `Gana quien tenga más puntos después de <b>${c.rounds}</b> rondas`;

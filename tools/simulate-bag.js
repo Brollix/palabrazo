@@ -1,5 +1,5 @@
 // Plays games between bots to measure how many tiles it takes to reach a target score.
-// The constants in bagTiles (public/game.js) come from here.   Usage: node tools/simulate-bag.js [games]
+// The constants in bagTiles and roundsFor (public/game.js) come from here.   Usage: node tools/simulate-bag.js [games]
 'use strict';
 const fs = require('fs');
 const path = require('path');
