@@ -2,7 +2,7 @@
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const G = require('../public/game.js');
-const { startServer, openWith } = require('./helpers.js');
+const { startServer, openWith, WORDS } = require('./helpers.js');
 
 const VOTE_MS = 1500;
 let srv;
@@ -67,6 +67,35 @@ test('strict dictionary blocks unknown words without costing the turn', async ()
   assert.equal(result.http, 400);
   assert.ok(result.error.includes(word));
   assert.equal((await room.get(author)).turn, author);
+});
+
+test('strict dictionary also blocks a valid word that forms an invalid cross word', async () => {
+  const room = await srv.game(2);
+  const { word: opening } = await openWith(room, true);
+  const { board } = await room.get(0);
+  for (let k = 0; k < 8; k++) {
+    const { turn } = await room.get(0);
+    const { rack } = await room.get(turn);
+    const letters = rack.filter((l) => l !== '?');
+    for (const [i, a] of letters.entries()) {
+      for (const [j, b] of letters.entries()) {
+        // right below the opening word, so each tile also makes a vertical word
+        const cross = [opening[0] + a, opening[1] + b].filter((w) => !WORDS.has(w));
+        if (i === j || !WORDS.has(a + b) || !cross.length) continue;
+        const tiles = [{ r: 1, c: 0, l: a, b: false }, { r: 1, c: 1, l: b, b: false }];
+        const result = await room.act(turn, 'play', { tiles });
+        assert.equal(result.http, 400);
+        for (const w of cross) assert.ok(result.error.includes(w));
+        const after = await room.get(turn);
+        assert.deepEqual(after.board, board);
+        assert.equal(after.turn, turn);
+        return;
+      }
+    }
+    if (k < 5) await room.act(turn, 'exchange', { letters: rack.slice(0, 5) });
+    else await room.act(turn, 'pass');
+  }
+  assert.fail('nobody could form the move');
 });
 
 test('with the dictionary on "warn" the word is played and flagged', async () => {
