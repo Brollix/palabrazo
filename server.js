@@ -586,18 +586,70 @@ const WAIT_MS = +process.env.WAIT_MS || 25000;
 const MAX_HELD = 60; // the service takes 80 requests at once and the actions need room
 const waiting = new Map(); // id -> Set of functions that wake the held requests
 let held = 0;
-const wake = (game) => (waiting.get(game.id) || []).forEach((go) => go());
-async function waitForNews(game, since, online, token, res) {
+// Everybody hears about a room at most once per second: changes that come closer together go out as one.
+const BEAT = 1000;
+const beats = new Map(); // id -> { at, timer } last time the room was told, and the next one if it is already due
+function wake(game) {
+  const b = beats.get(game.id) || { at: 0, timer: null };
+  beats.set(game.id, b);
+  if (b.timer) return;
+  const tell = () => { b.at = Date.now(); b.timer = null; (waiting.get(game.id) || []).forEach((go) => go()); };
+  const ms = b.at + BEAT - Date.now();
+  if (ms > 0) b.timer = setTimeout(tell, ms);
+  else tell();
+}
+
+// What each player is doing right now: it is only shown to the others, never saved and does not count as a change
+// in the game. Only the squares with tiles get here, never the letters.
+const lives = new Map(); // id -> Map(token -> { cells, swap, typing, turn, n })
+let liveSeq = Date.now(); // keeps growing across restarts
+const turnKey = (game) => [game.gameNo || 0, game.turn, game.round, game.scoreless, Object.keys(game.board).length].join();
+function setLive(game, p, body) {
+  const { token, rack } = game.players[p];
+  if (!lives.has(game.id)) lives.set(game.id, new Map());
+  const turn = game.status === 'playing' && game.turn === p && !game.vote;
+  const cells = new Map();
+  if (turn && Array.isArray(body.cells)) {
+    for (const x of body.cells.slice(0, rack.length)) {
+      const [r, c] = Array.isArray(x) ? x : [];
+      if (Number.isInteger(r) && Number.isInteger(c) && G.inLimit(r, c) && !G.cellAt(game.board, r, c)) cells.set(G.key(r, c), [r, c]);
+    }
+  }
+  const next = { cells: [...cells.values()], swap: turn && !!body.swap, typing: !!body.typing, turn: turnKey(game) };
+  const { n, ...old } = lives.get(game.id).get(token) || { cells: [], swap: false, typing: false, turn: next.turn };
+  if (JSON.stringify(old) === JSON.stringify(next)) return;
+  lives.get(game.id).set(token, { ...next, n: ++liveSeq });
+  wake(game);
+}
+// Tiles on the board and swaps are only valid during the turn in which they were sent.
+function viewLive(game) {
+  const here = lives.get(game.id);
+  if (!here) return [];
+  const now = turnKey(game);
+  return game.players.flatMap((pl, p) => {
+    const l = here.get(pl.token);
+    if (!l || !isOnline(pl)) return [];
+    const turn = l.turn === now && game.status === 'playing' && !game.vote;
+    const e = { p, cells: turn ? l.cells : [], swap: turn && l.swap, typing: l.typing };
+    return e.cells.length || e.swap || e.typing ? [e] : [];
+  });
+}
+// Number of the last thing the others did: a player is not told about what they did themselves.
+const liveKey = (game, token) => Math.max(0, ...[...(lives.get(game.id) || [])].map(([t, l]) => (t === token ? 0 : l.n)));
+
+async function waitForNews(game, since, online, live, token, res) {
   if (held >= MAX_HELD) return;
   const until = Date.now() + WAIT_MS;
   let open = true, go = () => {};
   const wakeMe = () => go();
+  // news that arrive right after the last ones wait for their turn to go out
+  const hold = () => (game.version === since && liveKey(game, token) === live) || !!(beats.get(game.id) || {}).timer;
   res.on('close', () => { open = false; go(); });
   if (!waiting.has(game.id)) waiting.set(game.id, new Set());
   const set = waiting.get(game.id).add(wakeMe);
   held++;
   try {
-    while (open && Date.now() < until && game.version === since && onlineKey(game) === online && clockIn(game) !== 0) {
+    while (open && Date.now() < until && hold() && onlineKey(game) === online && clockIn(game) !== 0) {
       if (game.players.some((pl) => pl.token === token)) touch(token);
       await new Promise((ok) => { const t = setTimeout(ok, 1000); go = () => { clearTimeout(t); ok(); }; });
     }
@@ -617,7 +669,7 @@ function view(game, p, token) {
     bag: game.bag.length, bagTotal: game.bagTotal || 100, round: game.round || 1,
     deadlineIn: clockIn(game),
     players: game.players.map((pl) => ({ name: pl.name, score: pl.score, tiles: pl.rack.length, ready: !!pl.ready, wins: pl.wins || 0 })),
-    online: game.players.map(isOnline), away: !!token && game.away.some((pl) => pl.token === token),
+    online: game.players.map(isOnline), live: viewLive(game), liveKey: liveKey(game, token), away: !!token && game.away.some((pl) => pl.token === token),
     gameNo: game.gameNo || 0, locked: !!game.locked, lastResult: game.lastResult || null,
     rack: p >= 0 ? game.players[p].rack : [],
     board: game.board, lastPlaced: game.lastPlaced, log: game.log.slice(-80).map((e) => viewEntry(e, token)),
@@ -699,8 +751,10 @@ async function handleApi(req, res, url) {
   if (req.method === 'GET' && !action) {
     if (tick(game)) { game.version++; wake(game); await persist(game); }
     const since = Number(url.searchParams.get('since')), online = url.searchParams.get('wait');
-    if (since && online) await waitForNews(game, since, online, token, res);
-    if (since && since === game.version) return send(res, 200, { unchanged: true, version: game.version, deadlineIn: clockIn(game), online: game.players.map(isOnline) });
+    if (since && online) await waitForNews(game, since, online, Number(url.searchParams.get('live')), token, res);
+    if (since && since === game.version) {
+      return send(res, 200, { unchanged: true, version: game.version, deadlineIn: clockIn(game), online: game.players.map(isOnline), live: viewLive(game), liveKey: liveKey(game, token) });
+    }
     return send(res, 200, view(game, seat(token), token));
   }
   if (req.method !== 'POST') return send(res, 405, { error: 'Método no permitido' });
@@ -708,8 +762,13 @@ async function handleApi(req, res, url) {
   const body = await readBody(req);
   // saved separately: if the action then fails, the timeout still counts
   if (tick(game)) { game.version++; wake(game); await persist(game); }
-  const before = JSON.stringify(game);
   const p = seat(token);
+  if (action === 'live') {
+    if (p < 0) fail('No estás en esta sala.');
+    setLive(game, p, body);
+    return send(res, 200, { ok: true });
+  }
+  const before = JSON.stringify(game);
   let extra = {};
   let me = token;
   try {
@@ -725,7 +784,11 @@ async function handleApi(req, res, url) {
       reopen(game, p);
     } else if (action === 'chat' || action === 'react' || action === 'lock') {
       if (p < 0) fail('No estás en esta sala.');
-      if (action === 'chat') say(game, p, body.text);
+      if (action === 'chat') {
+        say(game, p, body.text);
+        const l = (lives.get(game.id) || new Map()).get(token);
+        if (l) l.typing = false;
+      }
       else if (action === 'react') react(game, p, body.id, body.emoji);
       else {
         if (p !== (game.host || 0)) fail('Solo quien armó la sala puede cerrarla.');

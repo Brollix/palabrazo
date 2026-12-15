@@ -31,6 +31,8 @@ const S = {
   ctl: null,     // AbortController of the request waiting for news
   react: null,   // id of the chat entry with the emoji picker open
   seen: 0,       // last chat entry read
+  typing: false, // writing in the chat right now
+  shown: '',     // what the others already know about what this player is doing
 };
 
 async function api(path, body, token = S.token, signal) {
@@ -103,7 +105,7 @@ function route() {
   const t = p.get('t');
   if (id && t) { local.set(id, { token: t }); history.replaceState(null, '', '#g=' + id); }
   S.loop++;
-  Object.assign(S, { id, g: null, version: 0, rack: [], pending: [], sel: null, exch: null, cursor: null, react: null, seen: 0, cfg: null, cfgDue: false, want: null, syncing: false, news: Date.now() });
+  Object.assign(S, { id, g: null, version: 0, rack: [], pending: [], sel: null, exch: null, cursor: null, react: null, seen: 0, cfg: null, cfgDue: false, want: null, syncing: false, news: Date.now(), typing: false, shown: '' });
   if (S.ctl) S.ctl.abort();
   openChat(false);
   openPanel(false);
@@ -115,6 +117,7 @@ function route() {
   const saved = local.get(id) || {};
   S.token = saved.token || null;
   clearTimeout(cfgTimer); cfgTimer = null;
+  clearTimeout(liveTimer); liveTimer = null;
   if (S.autoJoin !== id) S.autoJoin = null;
   const roomish = id.length === 4 && !['playing', 'finished'].includes(saved.status);
   show(roomish ? 'lobby' : 'game');
@@ -139,12 +142,17 @@ async function poll(loop) {
     let changed = false;
     try {
       const online = S.g ? S.g.online.map(Number).join('') : '';
-      const g = await api(`/games/${S.id}?since=${since}${since && !idle ? '&wait=' + online : ''}`, undefined, S.token, ctl.signal);
+      const g = await api(`/games/${S.id}?since=${since}${since && !idle ? `&wait=${online}&live=${S.g.liveKey || 0}` : ''}`, undefined, S.token, ctl.signal);
       if (loop !== S.loop) return;
       fails = 0; $('#netStatus').textContent = '';
       if (g.unchanged) {
         if (g.version === S.version) setClock(g.deadlineIn);
-        if (S.g && g.version === S.version && String(g.online) !== String(S.g.online)) { changed = true; S.g.online = g.online; render(); }
+        if (S.g && g.version === S.version && (String(g.online) !== String(S.g.online) || g.liveKey !== S.g.liveKey)) {
+          changed = true;
+          if (g.liveKey !== S.g.liveKey) S.news = Date.now();
+          Object.assign(S.g, { online: g.online, live: g.live, liveKey: g.liveKey });
+          render();
+        }
       }
       // an answer to one of our own actions may have arrived first
       else if (g.version > S.version || (g.version !== S.version && since === S.version)) { changed = true; S.news = Date.now(); apply(g); }
@@ -169,6 +177,7 @@ function apply(g) {
   const prev = S.g;
   if (prev && prev.id === g.id && g.version < S.version) return; // late answer: we already have something newer
   S.g = g; S.version = g.version;
+  S.shown = JSON.stringify(doing((g.live || []).find((x) => x.p === g.you)));
   if (g.status !== 'lobby') S.cfg = S.want = null;
   setClock(g.deadlineIn);
   S.pending = S.pending.filter((p) => !Game.cellAt(g.board, p.r, p.c));
@@ -213,6 +222,34 @@ function apply(g) {
   }
   render();
 }
+
+// What this player is doing, for the others to see: squares with tiles (never which ones), swapping, writing.
+// It goes out at most once per second, and only when it changed and somebody is there to see it.
+const doing = (x) => ({ cells: (x && x.cells) || [], swap: !!(x && x.swap), typing: !!(x && x.typing) });
+let liveTimer = null, liveAt = 0, liveBusy = false;
+function liveNow() {
+  const mine = myTurn();
+  return doing({ cells: mine ? S.pending.map((p) => [p.r, p.c]) : [], swap: mine && !!S.exch, typing: S.typing });
+}
+function showLive() {
+  const g = S.g;
+  if (!g || g.you < 0 || liveTimer || liveBusy || JSON.stringify(liveNow()) === S.shown) return;
+  if (!g.online.some((on, i) => on && i !== g.you)) return;
+  liveTimer = setTimeout(sendLive, Math.max(0, liveAt + 1000 - Date.now()));
+}
+async function sendLive() {
+  liveTimer = null;
+  const { id } = S, now = liveNow(), text = JSON.stringify(now);
+  if (!S.g || text === S.shown) return;
+  liveBusy = true; liveAt = Date.now();
+  try {
+    await api(`/games/${id}/live`, now);
+    if (id === S.id) S.shown = text;
+  } catch { liveAt = Date.now() + 2000; } // it is not worth a message: it tries again in a while
+  finally { liveBusy = false; showLive(); }
+}
+// What the others are doing
+const others = () => (S.g.live || []).filter((x) => x.p !== S.g.you);
 
 function syncRack(letters) {
   const pool = [...letters];
@@ -556,6 +593,9 @@ function renderChat() {
 
   const can = g.you >= 0;
   $('#chatForm').hidden = !can;
+  const typing = others().filter((x) => x.typing).map((x) => g.players[x.p].name);
+  $('#chatTyping').textContent = !typing.length ? '' : typing.length === 1 ? `${typing[0]} está escribiendo…`
+    : typing.length === 2 ? `${typing.join(' y ')} están escribiendo…` : `${typing.length} personas están escribiendo…`;
   const html = [...g.log].reverse().map((e) => {
     const chips = (e.r || []).map((x) => `<button class="rx${x.mine ? ' on' : ''}" data-e="${x.e}" title="${esc(x.names.join(', '))}" aria-label="${x.e} ${esc(x.names.join(', '))}" ${can ? '' : 'disabled'}>${x.e} ${x.names.length}</button>`).join('');
     const picker = can && S.react === e.id ? `<div class="rx-pick">${Game.REACTIONS.map((x) => `<button data-e="${x}" aria-label="Reaccionar ${x}">${x}</button>`).join('')}</div>` : '';
@@ -580,8 +620,19 @@ async function chatApi(name, body) {
     return true;
   } catch (e) { toast(e.message); return false; }
 }
+let typingTimer;
+function setTyping(on) {
+  clearTimeout(typingTimer);
+  if (on) typingTimer = setTimeout(() => setTyping(false), 4000);
+  if (S.typing === on) return;
+  S.typing = on;
+  showLive();
+}
+$('#chatText').oninput = (e) => setTyping(!!e.target.value.trim());
 $('#chatForm').onsubmit = async (e) => {
   e.preventDefault();
+  clearTimeout(typingTimer);
+  S.typing = false; // the message itself tells the others
   const input = $('#chatText'), text = input.value.trim();
   if (!text) return;
   input.value = '';
@@ -727,6 +778,8 @@ function renderBoard() {
       }
     }
   }
+  // tiles that whoever has the turn is placing: face down
+  const down = new Set(others().flatMap((x) => x.cells.map(([r, c]) => Game.key(r, c))));
   const cells = boardEl.children;
   let i = 0;
   for (let r = B.r0; r < B.r0 + B.n; r++) for (let c = B.c0; c < B.c0 + B.n; c++, i++) {
@@ -737,6 +790,7 @@ function renderBoard() {
     let html;
     if (t) html = tileHTML(t.l, t.b, last.has(k) ? 'last' : '');
     else if (p) html = tileHTML(p.l, p.b, 'pending', `data-tid="${p.tid}"`);
+    else if (down.has(k)) html = '<div class="tile down" title="Ficha que está poniendo"></div>';
     else if (r === Game.CENTER && c === Game.CENTER) html = '★';
     else html = LABELS[Game.premium(r, c)] || '';
     if (el._html !== html) { el.innerHTML = html; el._html = html; }
@@ -883,7 +937,10 @@ function renderTurn() {
   } else {
     cls = 'theirs';
     const nextMe = g.you >= 0 && (g.turn + 1) % g.players.length === g.you && g.players.length > 2;
-    const hint = g.you < 0 ? 'Estás mirando la partida' : nextMe ? 'Después te toca a vos: andá armando tu jugada' : 'Mientras, podés ir armando tu jugada';
+    const now = others().find((x) => x.p === g.turn), n = now ? now.cells.length : 0;
+    const hint = n ? `Está armando su jugada: ${n} ficha${n === 1 ? '' : 's'} en el tablero`
+      : now && now.swap ? 'Está eligiendo fichas para cambiar'
+      : g.you < 0 ? 'Estás mirando la partida' : nextMe ? 'Después te toca a vos: andá armando tu jugada' : 'Mientras, podés ir armando tu jugada';
     html = `<span class="big">Turno de ${esc(g.players[g.turn].name)}<span class="dots"></span></span><span class="hint">${hint}</span>${clock}`;
   }
   const tb = $('#turnbar');
@@ -967,6 +1024,7 @@ function renderGoal() {
 
 function render() {
   if (!S.g) return;
+  showLive();
   renderChat();
   renderPanel();
   if (S.g.status === 'lobby') return renderLobby();

@@ -78,6 +78,58 @@ test('a request waits for news and answers as soon as something changes', async 
   } finally { await quick.stop(); }
 });
 
+test('the others see the tiles being placed face down, without the letters', async () => {
+  const room = await srv.game(3);
+  const { turn } = await room.get(0);
+  const other = (turn + 1) % 3;
+  const rack = (await room.get(turn)).rack;
+  const { version } = await room.get(other);
+  const sent = await room.act(turn, 'live', { cells: [[0, 0, rack[0]], [0, 1], [0, 1], [0.5, 2], ['x', 3], [9999, 0]], l: rack[0] });
+  assert.deepEqual(sent, { ok: true, http: 200 });
+  const seen = await room.get(other);
+  assert.equal(seen.version, version); // nothing changed in the game
+  assert.deepEqual(seen.live, [{ p: turn, cells: [[0, 0], [0, 1]], swap: false, typing: false }]);
+  assert.deepEqual(seen.board, {});
+  // never more than the tiles they have, and only whoever has the turn
+  await room.act(turn, 'live', { cells: Array.from({ length: 50 }, (_, c) => [1, c]) });
+  assert.equal((await room.get(other)).live[0].cells.length, rack.length);
+  await room.act(other, 'live', { cells: [[5, 5]], swap: true, typing: true });
+  assert.deepEqual((await room.get(turn)).live.find((x) => x.p === other), { p: other, cells: [], swap: false, typing: true });
+  assert.equal((await srv.call(`/games/${room.id}/live`, 'stranger', { cells: [] })).http, 400);
+  // the turn ends: nothing is left on the board, and sending the message ends the writing
+  await room.act(turn, 'pass');
+  await room.act(other, 'chat', { text: 'hola' });
+  assert.deepEqual((await room.get(turn)).live, []);
+});
+
+test('news go out once per second at most', async () => {
+  const room = await srv.game(2);
+  const { turn } = await room.get(0);
+  const other = 1 - turn;
+  let g = await room.get(other);
+  const ask = async () => {
+    const r = await srv.call(`/games/${room.id}?since=${g.version}&wait=11&live=${g.liveKey}`, room.tokens[other]);
+    g = { ...g, ...r };
+    return Date.now();
+  };
+  await sleep(1100);
+  const first = ask();
+  await sleep(100);
+  await room.act(turn, 'live', { cells: [[0, 0]] });
+  const t1 = await first;
+  assert.equal(g.unchanged, true);
+  assert.equal(g.live[0].cells.length, 1);
+  const second = ask();
+  for (let c = 1; c < 5; c++) { await sleep(60); await room.act(turn, 'live', { cells: [[0, 0], [0, c]] }); }
+  const t2 = await second;
+  assert.ok(t2 - t1 >= 950 && t2 - t1 < 1500, `${t2 - t1} ms`);
+  assert.deepEqual(g.live[0].cells, [[0, 0], [0, 4]]);
+  // a player is not told about what they did themselves
+  const own = await room.get(turn);
+  await room.act(turn, 'live', { cells: [] });
+  assert.equal((await room.get(turn)).liveKey, own.liveKey);
+});
+
 test('the next player becomes host when the host leaves', async () => {
   const room = await srv.lobby(2);
   assert.equal((await room.act(0, 'leave')).you, -1);
