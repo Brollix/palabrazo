@@ -16,6 +16,7 @@
   --accent: #2f7a5b;
   --accent-ink: #fff;
   --warn: #b3432f;
+  --dock: 0px;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--ink); font: 16px/1.45 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
@@ -64,8 +65,8 @@ main { max-width: 1100px; margin: 0 auto; padding: 0 10px 40px; }
 .layout > * { width: 100%; max-width: var(--board); min-width: 0; }
 .a-turn { grid-area: turn; } .a-board { grid-area: board; } .a-play { grid-area: play; } .a-side { grid-area: side; }
 @media (min-width: 900px) {
-  :root { --board: max(420px, min(calc(100vh - 110px), calc(100vw - var(--side) - 48px))); }
-  @supports (height: 100dvh) { :root { --board: max(420px, min(calc(100dvh - 110px), calc(100vw - var(--side) - 48px))); } }
+  :root { --board: max(420px, min(calc(100vh - 110px), calc(100vw - var(--dock) - var(--side) - 48px))); }
+  @supports (height: 100dvh) { :root { --board: max(420px, min(calc(100dvh - 110px), calc(100vw - var(--dock) - var(--side) - 48px))); } }
   .layout { grid-template-columns: var(--board) var(--side); grid-template-rows: auto auto 1fr; grid-template-areas: "board turn" "board play" "board side"; justify-content: center; align-items: start; column-gap: 22px; }
   .layout > * { max-width: none; }
 }
@@ -137,7 +138,7 @@ main:has(#game:not([hidden])) { max-width: none; }
 .rack-wrap { background: #e9dfca; border-radius: 10px; padding: 8px; margin-bottom: 8px; transition: outline-color .2s; outline: 2px dashed transparent; outline-offset: 2px; }
 .rack-wrap.over { outline-color: var(--accent); }
 .rack { container-type: inline-size; display: flex; gap: 6px; justify-content: center; min-height: min(56px, calc((100vw - 60px) / 7)); }
-.rack .tile { flex: 0 0 auto; width: min(56px, calc((100cqw - 36px) / 7)); font-size: calc(min(56px, (100cqw - 36px) / 7) * .6); cursor: grab; touch-action: none; transition: transform .08s; }
+.rack .tile { flex: 0 0 auto; --w: min(56px, calc((100cqw - (var(--r, 7) - 1) * 6px) / var(--r, 7))); width: var(--w); font-size: calc(var(--w) * .6); cursor: grab; touch-action: none; transition: transform .08s; }
 .rack .tile.sel { transform: translateY(-6px); box-shadow: inset 0 -2px 0 var(--tile-edge), 0 0 0 3px var(--accent); }
 .rack .tile.exch { transform: translateY(-6px); box-shadow: inset 0 -2px 0 var(--tile-edge), 0 0 0 3px var(--warn); }
 .rack .empty { color: var(--muted); font-size: 14px; align-self: center; }
@@ -175,17 +176,13 @@ main:has(#game:not([hidden])) { max-width: none; }
 
 /* how to win */
 .goal { background: var(--card, #fff); border: 1px solid rgba(0,0,0,.08); border-radius: 10px; padding: 8px 12px; font-size: 14px; }
-.goal summary { cursor: pointer; list-style: none; display: flex; align-items: center; gap: 8px; color: var(--frame); }
-.goal summary::-webkit-details-marker { display: none; }
-.goal summary::after { content: '▾'; margin-left: auto; color: var(--muted); transition: transform .2s; }
-.goal[open] summary::after { transform: rotate(180deg); }
+.goal { display: flex; align-items: center; gap: 8px; width: 100%; text-align: left; color: var(--frame); cursor: pointer; }
+.goal:hover { border-color: #c8bea9; }
+.goal::after { content: '›'; color: var(--muted); }
 .goal .meter { height: 6px; border-radius: 3px; background: #eadfc8; overflow: hidden; flex: 0 0 70px; }
 .goal .meter i { display: block; height: 100%; background: var(--frame); }
 .goal .sum-txt { flex: 1; min-width: 0; }
 .goal.hot { border-color: #e0782a; background: #fff4ea; }
-.goal ul { margin: 8px 0 2px; padding-left: 18px; color: var(--muted); }
-.goal li { margin: 3px 0; }
-.goal li b { color: var(--frame); }
 
 /* ---------------------------------------------------------------- home: join with a code */
 .or { display: flex; align-items: center; gap: 10px; color: var(--muted); font-size: 13px; margin: 18px 0 10px; }
@@ -203,7 +200,6 @@ main:has(#game:not([hidden])) { max-width: none; }
 .room-head .muted { margin: 2px 0 10px; font-size: 14px; }
 .row.center { display: flex; justify-content: center; gap: 8px; flex-wrap: wrap; }
 .card h2 .count { float: right; color: var(--muted); font-weight: 500; text-transform: none; letter-spacing: 0; }
-.lobby-bar { grid-column: 1 / -1; display: flex; justify-content: space-between; gap: 8px; margin-bottom: 12px; }
 .lplayers { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
 .lplayers li { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border: 2px solid var(--line); border-radius: 10px; background: #fff; transition: border-color .2s, background .2s; }
 .lplayers li.ready { border-color: var(--accent); background: #eef6f1; }
@@ -260,7 +256,7 @@ main:has(#game:not([hidden])) { max-width: none; }
 
 /* ---------------------------------------------------------------- chat and game log */
 .chat-head { display: flex; justify-content: space-between; align-items: center; }
-.chat-close, .chat-btn { display: none; }
+.chat-close, .chat-btn, .chat-size { display: none; }
 .chat .log { max-height: 340px; min-height: 90px; }
 .chat .log li { display: flex; flex-wrap: wrap; align-items: flex-start; gap: 0 6px; padding: 5px 4px; }
 .chat .log li:first-child { border-bottom: 0; }
@@ -285,7 +281,7 @@ main:has(#game:not([hidden])) { max-width: none; }
 .chat-form input { flex: 1; min-width: 0; padding: 9px 12px; font-size: 16px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); }
 .badge { background: var(--warn); color: #fff; border-radius: 999px; font-size: 12px; font-weight: 700; min-width: 19px; line-height: 19px; padding: 0 5px; text-align: center; }
 .chat-shade { position: fixed; inset: 0; background: rgba(20,20,15,.35); z-index: 44; }
-@media (max-width: 899px) {
+@media (max-width: 899px), (max-width: 1279px) and (max-height: 899px) {
   .chat-btn { display: inline-flex; padding: 5px 12px; font-size: 14px; }
   .chat { display: none; }
   .chat.open { display: flex; flex-direction: column; position: fixed; left: 0; right: 0; bottom: 0; height: 70vh; height: 70dvh; margin: 0; border-radius: 16px 16px 0 0; z-index: 45; padding-bottom: max(14px, env(safe-area-inset-bottom)); box-shadow: 0 -8px 30px rgba(0,0,0,.2); }
@@ -303,3 +299,116 @@ main:has(#game:not([hidden])) { max-width: none; }
 .wins { font-size: 13px; white-space: nowrap; }
 .lplayers li.off { opacity: .55; }
 .player.off .name { color: var(--muted); }
+
+/* ---------------------------------------------------------------- desktop: every screen fits without scrolling the page */
+/* Only what unfolds (the rules at home) may make the page longer. Long lists scroll inside their card. */
+@media (min-width: 900px) {
+  :root { --top: 44px; --room: calc(100vh - var(--top) - 10px); }
+  @supports (height: 100dvh) { :root { --room: calc(100dvh - var(--top) - 10px); } }
+  .top { height: var(--top); padding: 0 14px; justify-content: flex-start; gap: 14px; }
+  .chat-btn { margin-left: auto; }
+  main { padding-bottom: 0; }
+
+  /* home */
+  .hero { margin-top: 8px; }
+  .games { max-height: 170px; overflow-y: auto; }
+  #home:has(#myGamesCard:not([hidden])) { display: grid; grid-template-columns: 460px 380px; grid-template-rows: auto 1fr; gap: 0 14px; justify-content: center; align-items: start; padding-top: 8px; }
+  #home:has(#myGamesCard:not([hidden])) .card { width: 100%; margin: 0 0 12px; }
+  #home:has(#myGamesCard:not([hidden])) .hero { grid-row: 1 / 3; }
+
+  /* room */
+  .lobby { height: var(--room); margin: 0 auto; grid-template-columns: 1fr 1.15fr; grid-template-rows: minmax(0, 1fr) auto; grid-template-areas: "main cfg" "chat cfg"; align-items: stretch; }
+  .l-main { grid-area: main; display: flex; flex-direction: column; min-height: 0; }
+  .l-main .card { flex: none; }
+  .l-main .card:last-child { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
+  .l-main .card:last-child > * { flex: none; }
+  .l-main .card:last-child .lplayers { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+  .l-cfg { grid-area: cfg; min-height: 0; }
+  .l-cfg .card { max-height: 100%; margin: 0; overflow-y: auto; }
+  #chatLobby { grid-area: chat; min-height: 0; }
+
+  /* game */
+  .layout { height: var(--room); grid-template-rows: auto auto minmax(0, 1fr); }
+  .a-side { align-self: stretch; display: flex; flex-direction: column; min-height: 0; }
+  .a-side .card { margin-bottom: 10px; }
+  #lastCard { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: 10px 14px; }
+  .turnbar .vlist { max-height: 44px; overflow-y: auto; }
+  .a-turn:has(.turnbar.vote) #goal { display: none; }
+
+  /* chat: the card never changes size; new entries come in at the bottom and push the rest up */
+  :root { --chat-h: clamp(240px, calc(100vh - 620px), 380px); }
+  :root.chat-big { --chat-h: clamp(360px, calc(100vh - 460px), 620px); }
+  .chat-big #lastCard { display: none; }
+}
+@media (min-width: 1280px), (min-width: 900px) and (min-height: 900px) {
+  /* it only gives way, down to 200px, when a vote or a crowd leaves no room */
+  #chatGame { flex: 0 1 var(--chat-h); min-height: 200px; }
+  #lastCard { flex-shrink: 1000; }
+  #chatGame .chat { height: 100%; }
+  #chatLobby .chat { height: min(var(--chat-h), calc(var(--room) - 540px)); }
+  .chat { margin: 0 !important; display: flex; flex-direction: column; }
+  .chat > * { flex: none; }
+  .chat .log { flex: 1 1 0; min-height: 0; max-height: none; }
+  .chat .log li { flex: none; }
+  .chat-size { display: block; border: 1px solid var(--line); border-radius: 7px; background: #fff; color: var(--muted); font-size: 12.5px; padding: 2px 9px; margin-bottom: 8px; cursor: pointer; }
+  .chat-size:hover { color: var(--ink); border-color: #c8bea9; }
+}
+/* narrow but tall: the room's chat sits right under the players */
+@media (min-width: 900px) and (max-width: 1279px) and (min-height: 900px) {
+  .lobby { --lc: min(var(--chat-h), calc(var(--room) - 540px)); grid-template-rows: fit-content(calc(var(--room) - var(--lc) - 14px)) auto minmax(0, 1fr); grid-template-areas: "main cfg" "chat cfg" ". cfg"; }
+}
+/* wide: the room has a column for the chat */
+@media (min-width: 1280px) {
+  .lobby { max-width: 1240px; grid-template-columns: 1fr 1.15fr var(--chat-w); grid-template-rows: minmax(0, 1fr); grid-template-areas: "main cfg chat"; }
+  :root { --chat-w: 300px; }
+  :root.chat-big { --chat-w: 420px; }
+  #chatLobby .chat { height: 100%; }
+}
+/* wide but short (laptops): the chat also gets its own column beside the board */
+@media (min-width: 1280px) and (max-height: 899px) {
+  :root { --side: 360px; --chat-w: 280px; --board: max(360px, min(calc(100vh - 110px), calc(100vw - var(--dock) - var(--side) - var(--chat-w) - 72px))); }
+  .layout { grid-template-columns: var(--board) var(--side) var(--chat-w); grid-template-areas: "board turn chat" "board play chat" "board side chat"; column-gap: 18px; }
+  .a-side { display: contents; }
+  #lastCard, #inviteCard { grid-area: side; align-self: start; max-height: 100%; width: 100%; }
+  .chat-big #lastCard:not([hidden]) { display: block; }
+  #chatGame { grid-area: chat; align-self: start; height: var(--room); margin: 0; width: 100%; min-height: 0; }
+}
+@media (min-width: 900px) and (max-height: 899px) { .players.many { max-height: 64px; } }
+/* short windows: tighter room */
+@media (min-width: 900px) and (max-height: 779px) {
+  .room-code { font-size: 38px; }
+  .room-head .muted { display: none; }
+  .room-head .linkbox { margin-top: 4px; }
+  .lobby .card { padding: 10px 14px; }
+  .cfg-row { padding: 6px 0; }
+  .cfg-label { margin-bottom: 3px; }
+  .cfg-hint { margin-top: 3px; font-size: 12.5px; line-height: 1.3; }
+  .chip { padding: 4px 10px; font-size: 13.5px; }
+}
+
+/* ---------------------------------------------------------------- side panel: the same cards as the rest, on the left */
+.menu-btn { padding: 5px 12px; font-size: 14px; }
+.panel { position: fixed; left: 0; top: 0; bottom: 0; width: min(300px, 86vw); z-index: 47; padding: 12px 10px max(14px, env(safe-area-inset-bottom)); background: var(--bg); border-radius: 0 16px 16px 0; overflow-y: auto; transform: translateX(-100%); visibility: hidden; transition: transform .2s, visibility .2s; }
+.panel.open { transform: none; visibility: visible; box-shadow: 8px 0 30px rgba(0,0,0,.2); }
+.panel .card { margin-bottom: 10px; }
+.panel-head { display: flex; align-items: flex-start; justify-content: space-between; }
+.panel-close { border: 0; background: none; color: var(--muted); font-size: 18px; line-height: 1; padding: 2px 6px 8px; cursor: pointer; }
+#roomSub { margin: -4px 0 10px; font-size: 14px; }
+.panel-btns { display: flex; flex-direction: column; gap: 8px; }
+.panel .rules summary { font-size: 15px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; }
+.panel .rules ul { font-size: 14px; }
+.panel-shade { position: fixed; inset: 0; background: rgba(20,20,15,.35); z-index: 46; }
+@media (max-width: 899px) { .menu-btn { margin-right: 10px; } .top .brand { margin-right: auto; } }
+@media (max-width: 420px) { .menu-btn span { display: none; } }
+@media (prefers-reduced-motion: reduce) { .panel { transition: none; } }
+/* docked: a column of its own, centered together with the rest (--w is the width of the rest) */
+@media (min-width: 1700px) and (min-aspect-ratio: 4/3), (min-width: 1600px) and (max-height: 800px), (min-width: 1500px) and (max-height: 740px) {
+  :root { --w: calc(var(--board) + var(--side) + 22px); --edge: max(12px, calc((100vw - var(--w) - var(--dock)) / 2)); }
+  :root.in-room { --dock: 222px; }
+  :root:has(#lobby:not([hidden])) { --w: 1220px; }
+  .in-room main { max-width: none; padding: 0 var(--edge) 0 calc(var(--edge) + var(--dock)); }
+  .in-room .lobby { padding: 0; max-width: 1220px; }
+  .in-room .panel { left: var(--edge); top: var(--top); bottom: auto; width: calc(var(--dock) - 14px); max-height: var(--room); padding: 0; border-radius: 12px; background: none; transform: none; visibility: visible; box-shadow: none; transition: none; z-index: auto; }
+  .in-room .menu-btn, .panel-close, .panel-shade { display: none; }
+}
+@media (min-width: 1500px) and (max-height: 899px) { :root:not(:has(#lobby:not([hidden]))) { --w: calc(var(--board) + var(--side) + var(--chat-w) + 36px); } }

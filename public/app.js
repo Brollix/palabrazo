@@ -91,7 +91,9 @@ const modalOpen = () => !$('#modal').hidden;
 function show(section) {
   for (const s of ['home', 'lobby', 'game', 'missing']) $('#' + s).hidden = s !== section;
   S.section = section;
-  $('#chatBtn').hidden = section !== 'lobby' && section !== 'game';
+  const inRoom = section === 'lobby' || section === 'game';
+  $('#chatBtn').hidden = $('#menuBtn').hidden = !inRoom;
+  document.documentElement.classList.toggle('in-room', inRoom);
 }
 
 // ---------------------------------------------------------------- navigation
@@ -104,6 +106,9 @@ function route() {
   Object.assign(S, { id, g: null, version: 0, rack: [], pending: [], sel: null, exch: null, cursor: null, react: null, seen: 0, cfg: null, cfgDue: false, want: null, syncing: false, news: Date.now() });
   if (S.ctl) S.ctl.abort();
   openChat(false);
+  openPanel(false);
+  $('#roomInfo').textContent = 'Sala'; $('#roomSub').hidden = true;
+  for (const b of ['#copyGameLink', '#deviceLink', '#lockRoom', '#leaveRoom', '#panelGoal']) $(b).hidden = true;
   $('#chatLog').innerHTML = ''; $('#chatLog')._html = null; $('#chatBadge').hidden = true;
   document.title = 'Palabrazo';
   if (!id) return renderHome();
@@ -331,8 +336,6 @@ function renderLobby() {
   $('#roomGame').innerHTML = `Misma sala, mismo link · <b>Partida ${g.gameNo + 1}</b>`;
   $('#lastResult').hidden = !lr;
   if (lr) $('#lastResult').innerHTML = `<b>Partida anterior:</b> ${lr.winners.length > 1 ? 'empate entre ' : 'ganó '}${lr.winners.map(esc).join(' y ')}<div class="muted">${lr.ranking.map((p) => `${esc(p.name)} ${p.score}`).join(' · ')}</div>`;
-  $('#lockRoom').hidden = !host;
-  $('#lockRoom').textContent = g.locked ? 'Abrir la sala' : 'Cerrar la sala';
   $('#lockedNote').hidden = !g.locked;
 
   $('#lobbyJoin').hidden = g.you >= 0 || g.locked || g.away;
@@ -363,7 +366,6 @@ function renderLobby() {
     rb.textContent = me.ready ? 'Ya no estoy listo' : '¡Estoy listo!';
     rb.className = 'btn big ' + (me.ready ? 'ready-on' : 'primary');
   }
-  $('#leaveRoom').hidden = g.you < 0;
 
   $('#cfgNote').innerHTML = open ? 'Vos elegís cómo se juega y los demás lo van viendo. Si cambiás algo, tienen que volver a ponerse listos.'
     : host ? 'Para cambiar algo, tocá <b>Ya no estoy listo</b>.'
@@ -467,7 +469,7 @@ $('#leaveRoom').onclick = async () => {
   if (res) { local.del(S.id); location.hash = ''; }
 };
 const toggleLock = () => act('lock', { locked: !S.g.locked });
-$('#lockRoom').onclick = $('#lockGame').onclick = toggleLock;
+$('#lockRoom').onclick = toggleLock;
 $('#copyGameLink').onclick = async () => {
   try { await navigator.clipboard.writeText(roomLink()); toast('Link de la sala copiado.'); }
   catch { toast(roomLink()); }
@@ -480,9 +482,51 @@ $('#shareRoom').onclick = () => {
   navigator.share({ title: 'Palabrazo', text: `¿Jugamos Palabrazo? Sala ${S.g.id}`, url: roomLink() }).catch(() => {});
 };
 
+// ---------------------------------------------------------------- side panel
+// Everything that is not needed to play. With room to spare it stays docked on the left (see --dock
+// in the CSS); otherwise the menu button slides it in.
+const panel = $('#panel');
+const panelOpen = () => panel.classList.contains('open');
+function openPanel(on) {
+  const had = panel.contains(document.activeElement);
+  panel.classList.toggle('open', on);
+  $('#panelShade').hidden = !on;
+  $('#menuBtn').setAttribute('aria-expanded', String(on));
+  if (on) { openChat(false); $('#panelClose').focus(); }
+  else if (had) document.activeElement.blur();
+}
+function renderPanel() {
+  const g = S.g, lobby = g.status === 'lobby', host = !g.legacy && g.you >= 0 && g.you === g.host;
+  $('#roomInfo').textContent = g.legacy ? 'Partida' : `Sala ${g.id}`;
+  const sub = [!lobby && g.gameNo && `Partida ${g.gameNo}`, g.locked && '🔒 cerrada'].filter(Boolean).join(' · ');
+  $('#roomSub').hidden = !sub;
+  $('#roomSub').textContent = sub;
+  $('#copyGameLink').hidden = g.legacy || g.locked || lobby; // the room has its own, next to the code
+  $('#lockRoom').hidden = !host;
+  $('#lockRoom').textContent = g.locked ? 'Abrir la sala' : 'Cerrar la sala';
+  $('#deviceLink').hidden = g.you < 0;
+  $('#leaveRoom').hidden = !lobby || g.you < 0;
+  $('#panelGoal').hidden = lobby || g.status === 'waiting';
+}
+$('#panelRules').append($('.rules ul').cloneNode(true));
+$('#menuBtn').onclick = () => openPanel(!panelOpen());
+$('#panelClose').onclick = $('#panelShade').onclick = () => openPanel(false);
+panel.addEventListener('click', (e) => { if (e.target.closest('.btn')) openPanel(false); });
+$('#goal').onclick = () => {
+  const docked = getComputedStyle(panel).visibility === 'visible' && !panelOpen();
+  $('#panelGoal').open = docked ? !$('#panelGoal').open : true;
+  if (!docked) openPanel(true);
+  $('#panelGoal').scrollIntoView({ block: 'nearest' });
+};
+document.addEventListener('keydown', (e) => {
+  if (e.key !== 'Escape' || !panelOpen() || modalOpen()) return;
+  e.stopImmediatePropagation();
+  openPanel(false);
+});
+
 // ---------------------------------------------------------------- chat and game log
 const chatEl = $('#chat');
-const narrow = matchMedia('(max-width: 899px)');
+const narrow = matchMedia('(max-width: 899px), (max-width: 1279px) and (max-height: 899px)');
 const chatVisible = () => !narrow.matches || chatEl.classList.contains('open');
 // A single chat that moves with the player: it sits in the room or beside the board. On phones it is a sheet.
 function placeChat(section) {
@@ -551,6 +595,18 @@ $('#chatLog').addEventListener('click', (e) => {
   else S.react = S.react === id ? null : id;
   renderChat();
 });
+// On desktop the chat has two fixed sizes; the choice is remembered.
+function sizeChat(big) {
+  document.documentElement.classList.toggle('chat-big', big);
+  $('#chatSize').textContent = big ? 'Achicar' : 'Agrandar';
+  $('#chatSize').setAttribute('aria-pressed', String(big));
+}
+sizeChat(localStorage.getItem('palabrazo.chatBig') === '1');
+$('#chatSize').onclick = () => {
+  const big = !document.documentElement.classList.contains('chat-big');
+  localStorage.setItem('palabrazo.chatBig', big ? '1' : '');
+  sizeChat(big);
+};
 $('#chatBtn').onclick = () => openChat(!chatEl.classList.contains('open'));
 $('#chatClose').onclick = $('#chatShade').onclick = () => openChat(false);
 document.addEventListener('keydown', (e) => {
@@ -699,6 +755,7 @@ function renderRack() {
   if (g.you < 0) return;
   const used = new Set(S.pending.map((p) => p.tid));
   const tiles = S.rack.filter((t) => !used.has(t.id));
+  rack.style.setProperty('--r', Math.max(7, g.config.rack));
   rack.innerHTML = tiles.length
     ? tiles.map((t) => {
         const cls = S.exch ? (S.exch.has(t.id) ? 'exch' : '') : S.sel === t.id ? 'sel' : '';
@@ -852,7 +909,7 @@ function renderSide() {
   $('#shareInvite').hidden = !canShare();
 
   const lm = g.lastMove;
-  $('#lastCard').hidden = !lm;
+  $('#lastCard').hidden = !lm || !!g.vote; // the vote already shows the words
   if (lm) {
     const cross = [...(lm.cross || [])];
     const main = lm.words.filter((w) => { const i = cross.indexOf(w); if (i < 0) return true; cross.splice(i, 1); return false; });
@@ -862,12 +919,6 @@ function renderSide() {
       (lm.upheld ? '<div class="muted">Se votó y la jugada quedó.</div>' : g.canChallenge ? `<div class="muted">${g.players.length > 2 ? `Si no te cierra, pedí rechazarla: se vota y hacen falta ${Game.rejectNeeded(g.players.length)} de ${g.players.length - 1}.` : 'Si no te cierra, podés rechazar la jugada.'}</div>` : '');
   }
   renderGoal();
-  $('#roomInfo').hidden = g.legacy;
-  $('#roomInfo').innerHTML = `Sala <b>${esc(g.id)}</b>${g.gameNo ? ` · Partida ${g.gameNo}` : ''}${g.locked ? ' · 🔒 cerrada' : ''}`;
-  $('#copyGameLink').hidden = g.legacy || g.locked;
-  $('#lockGame').hidden = g.legacy || g.you !== g.host;
-  $('#lockGame').textContent = g.locked ? 'Abrir la sala' : 'Cerrar la sala para que no entre nadie más';
-  $('#deviceLink').hidden = g.you < 0;
 }
 
 const wordLinks = (words, cls = '') => `<div class="words">${words
@@ -903,8 +954,7 @@ function renderGoal() {
   el.classList.toggle('hot', hot);
   pct = Math.max(0, Math.min(100, Math.round(pct || 0)));
   const html = `<span class="sum-txt">${parts.join(' · ')}</span>` + (g.status === 'playing' ? `<span class="meter" title="${pct}%"><i style="width:${pct}%"></i></span>` : '');
-  const sumEl = $('#goalSum');
-  if (sumEl._html !== html) { sumEl.innerHTML = html; sumEl._html = html; }
+  if (el._html !== html) { el.innerHTML = html; el._html = html; }
   const noPen = Game.winMode(c) !== 'classic' ? ` (si termina por ${c.win === 'rounds' ? 'rondas' : 'puntaje'}, no se resta nada)` : '';
   $('#goalBody').innerHTML = `<ul>
     <li><b>${winText(c)}.</b> ${g.status === 'playing' ? lead : ''}</li>
@@ -917,6 +967,7 @@ function renderGoal() {
 function render() {
   if (!S.g) return;
   renderChat();
+  renderPanel();
   if (S.g.status === 'lobby') return renderLobby();
   if (G && G.t === 'tile' && G.started) return; // redrawn when the tile is dropped
   renderTurn();
@@ -1198,6 +1249,7 @@ document.addEventListener('keydown', (e) => {
   if (e.target.closest && e.target.closest('input, textarea, .chat')) return;
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key;
+  if (panelOpen() || ((k === 'Enter' || k === ' ') && e.target.closest && e.target.closest('.panel, .menu-btn, .goal'))) return;
   if (k === 'Enter') { e.preventDefault(); doPlay(); return; }
   if (k === 'Escape') { recall(); return; }
   if (k === 'Backspace') {

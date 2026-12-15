@@ -9,6 +9,7 @@
 </head>
 <body>
 <header class="top">
+  <button id="menuBtn" class="btn menu-btn" aria-controls="panel" aria-expanded="false" hidden>☰ <span>Menú</span></button>
   <a href="#" class="brand">Palabrazo</a>
   <span id="netStatus" class="net"></span>
   <button id="chatBtn" class="btn chat-btn" aria-controls="chat" aria-expanded="false" hidden>💬 Chat <span id="chatBadge" class="badge" hidden></span></button>
@@ -53,10 +54,6 @@
   <!-- Room -->
   <section id="lobby" hidden>
     <div class="lobby">
-      <div class="lobby-bar">
-        <a href="#" class="btn">← Volver al inicio</a>
-        <button id="leaveRoom" class="btn danger" hidden>Salir de la sala</button>
-      </div>
       <div class="l-main">
         <div class="card room-head">
           <div class="room-label">Código de la sala</div>
@@ -67,7 +64,6 @@
           <div class="row center">
             <button id="copyRoomLink" class="btn">Copiar link</button>
             <button id="shareRoom" class="btn" hidden>Compartir…</button>
-            <button id="lockRoom" class="btn" hidden></button>
           </div>
           <p id="lockedNote" class="locked" hidden>🔒 Sala cerrada: no entra nadie más.</p>
         </div>
@@ -85,8 +81,8 @@
           <ul id="lobbyPlayers" class="lplayers"></ul>
           <div id="lastResult" class="last-result" hidden></div>
         </div>
-        <div id="chatLobby"></div>
       </div>
+      <div id="chatLobby"></div>
       <div class="l-cfg">
         <div class="card">
           <h2>Configuración</h2>
@@ -103,7 +99,7 @@
       <div class="a-turn">
         <div id="players" class="players"></div>
         <div id="turnbar" class="turnbar"></div>
-        <details id="goal" class="goal"><summary id="goalSum"></summary><div id="goalBody"></div></details>
+        <button id="goal" class="goal" title="Ver cómo termina la partida"></button>
         <div id="joinCard" class="card join" hidden>
           <h2 id="joinTitle">Te invitaron a jugar</h2>
           <p id="joinSub" class="muted"></p>
@@ -150,20 +146,13 @@
         </div>
         <div id="chatGame">
           <div id="chat" class="card chat">
-            <div class="chat-head"><h2>Chat</h2><button id="chatClose" class="chat-close" aria-label="Cerrar el chat">✕</button></div>
+            <div class="chat-head"><h2>Chat</h2><button id="chatSize" class="chat-size" aria-pressed="false">Agrandar</button><button id="chatClose" class="chat-close" aria-label="Cerrar el chat">✕</button></div>
             <ol id="chatLog" class="log"></ol>
             <form id="chatForm" class="chat-form" autocomplete="off">
               <input id="chatText" maxlength="200" placeholder="Escribí algo…" aria-label="Mensaje" enterkeyhint="send">
               <button class="btn primary" aria-label="Enviar">Enviar</button>
             </form>
           </div>
-        </div>
-        <div class="card small">
-          <span id="roomInfo"></span>
-          <button id="copyGameLink" class="linkbtn">Copiar link de la sala</button>
-          <button id="lockGame" class="linkbtn" hidden></button>
-          <button id="deviceLink" class="linkbtn" hidden>Abrir esta partida en otro dispositivo</button>
-          <a href="#" class="linkbtn">← Volver al inicio</a>
         </div>
       </aside>
     </div>
@@ -178,6 +167,22 @@
   </section>
 </main>
 
+<div id="panelShade" class="panel-shade" hidden></div>
+<aside id="panel" class="panel" aria-label="Menú de la sala">
+  <div class="card">
+    <div class="panel-head"><h2 id="roomInfo"></h2><button id="panelClose" class="panel-close" aria-label="Cerrar el menú">✕</button></div>
+    <p id="roomSub" class="muted" hidden></p>
+    <div class="panel-btns">
+      <button id="copyGameLink" class="btn">Copiar link</button>
+      <button id="deviceLink" class="btn" title="Seguir jugando en otro celular o compu" hidden>Otro dispositivo</button>
+      <button id="lockRoom" class="btn" hidden></button>
+      <a href="#" class="btn">← Volver al inicio</a>
+      <button id="leaveRoom" class="btn danger" hidden>Salir de la sala</button>
+    </div>
+  </div>
+  <details id="panelGoal" class="card rules" hidden><summary>Cómo termina</summary><div id="goalBody"></div></details>
+  <details id="panelRules" class="card rules"><summary>Cómo se juega</summary></details>
+</aside>
 <div id="chatShade" class="chat-shade" hidden></div>
 <div id="modal" class="modal" hidden>
   <div class="box" role="dialog" aria-modal="true">
