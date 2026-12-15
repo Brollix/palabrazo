@@ -1,0 +1,105 @@
+# Palabrazo
+
+An online multiplayer word game in Spanish, played on a board with no edges.
+
+Create a room, share the link or its 4-character code, and play from any browser. There are no accounts, no build step and no npm dependencies: just Node.js and plain JavaScript. The interface is in Rioplatense Spanish.
+
+![A game in progress](docs/game.png)
+
+## Features
+
+- **Endless board.** It grows as you play, with pan and zoom. The premium squares repeat in every direction.
+- **No player limit.** From the seventh player on, the bag of tiles grows with the group.
+- **Rooms.** The host picks the options and the game starts when 75% of the players are ready.
+- **A real dictionary.** 823,958 Spanish word forms: conjugations (including *voseo*), attached pronouns, plurals, diminutives and common loanwords. Acronyms, brands and abbreviations are left out.
+- **Cross-word checks.** Every word a move forms is highlighted and checked before you play it.
+- **Rejecting a move.** Immediate with two players. With more, it takes a vote of 2/3 of the other players.
+- **Works on phones.** Drag tiles, pinch to zoom, and open your seat on another device.
+
+![The room, where the host sets the options](docs/lobby.png)
+
+## Run it locally
+
+You need Node.js 22.
+
+```sh
+git clone https://github.com/Brollix/palabrazo.git
+cd palabrazo
+npm start
+```
+
+Open <http://localhost:8080>. Games are saved as JSON files in `./data`.
+
+| Variable | Default | Purpose |
+| --- | --- | --- |
+| `PORT` | `8080` | Port to listen on |
+| `DATA_DIR` | `./data` | Where games are saved on disk |
+| `GCS_BUCKET` | not set | Save games to this Google Cloud Storage bucket instead |
+| `VOTE_MS` | `60000` | How long a vote lasts, in milliseconds |
+
+## Room options
+
+| Option | Values |
+| --- | --- |
+| How to win | Most points when the tiles run out, first to a target score, or most points after a number of rounds |
+| Target score | 100, 150, 200, 250, 300 |
+| Rounds | 5, 8, 10, 15 |
+| Tiles per rack | 5, 7, 9 |
+| Time per turn | No limit, 1, 2, 3 or 5 minutes |
+| Bag size | Small, normal, large |
+| Blanks | 0, 2, 4 |
+| Bonus for using every tile | 0, 25, 50 |
+| Premium squares | On, off |
+| Dictionary | Strict, warn only, off |
+| Rejecting moves | On, off |
+
+Any game also ends after three scoreless turns in a row per player.
+
+## How it works
+
+```
+server.js            HTTP server, API, storage and game flow
+public/game.js       Rules shared by the server and the browser
+public/app.js        Web client
+dict/                Word list and the files it is built from
+tools/build-dict.js  Builds the word list
+test/                Tests (Node's built-in test runner)
+deploy.ps1           Deploys to Google Cloud Run
+```
+
+The server checks every move with the same rules the browser uses for its preview. Clients poll for changes every two seconds, and each player is identified by a secret token kept in their browser.
+
+| Request | Purpose |
+| --- | --- |
+| `POST /api/games` | Create a room |
+| `GET /api/games/:id` | Read the game as seen by the player in `X-Token` |
+| `POST /api/games/:id/:action` | `join`, `ready`, `config`, `leave`, `kick`, `play`, `exchange`, `pass`, `challenge`, `vote`, `rematch` |
+| `GET /api/words?w=A,B` | Check whether words are in the dictionary |
+
+## Tests
+
+```sh
+npm test
+```
+
+The server tests start a real server on a free port with a temporary data folder.
+
+## Dictionary
+
+Add words to `dict/add.txt`, remove them in `dict/remove.txt`, then rebuild:
+
+```sh
+npm run build:dict
+```
+
+See [dict/README.md](dict/README.md) for where the words come from and their license.
+
+## Deploy to Google Cloud Run
+
+With the [gcloud CLI](https://cloud.google.com/sdk/docs/install) signed in and billing enabled on your project:
+
+```powershell
+.\deploy.ps1 -Project YOUR_PROJECT_ID
+```
+
+The script creates a storage bucket for the games and deploys a single public instance. Keep it at one instance, since running games live in memory.
