@@ -1,0 +1,210 @@
+// Rules shared by the server and the browser.
+(function (root, factory) {
+  if (typeof module === 'object' && module.exports) module.exports = factory();
+  else root.Game = factory();
+})(typeof self !== 'undefined' ? self : this, function () {
+  'use strict';
+
+  // Borderless board: integer coordinates with the center (★) at 0,0.
+  // It is stored as an object: { "r,c": {l, b} }.
+  const CENTER = 0, RACK = 7, BINGO = 50, LIMIT = 100, PERIOD = 14;
+
+  // letter: [count, points] (100 tiles in total)
+  const TILES = {
+    A: [12, 1], E: [12, 1], O: [9, 1], I: [6, 1], S: [6, 1], N: [6, 1], R: [6, 1],
+    U: [5, 1], L: [5, 1], T: [4, 1], D: [5, 2], G: [2, 2],
+    C: [4, 3], B: [2, 3], M: [2, 3], P: [2, 3],
+    H: [2, 4], F: [1, 4], V: [1, 4], Y: [1, 4],
+    Q: [1, 5], J: [1, 8], 'Ñ': [1, 8], X: [1, 8], Z: [1, 10],
+    '?': [2, 0], // blank
+  };
+  const VALUES = {};
+  for (const k in TILES) VALUES[k] = TILES[k][1];
+  const LETTERS = 'ABCDEFGHIJKLMNÑOPQRSTUVWXYZ'.split('');
+
+  // Premium squares: a symmetric 15×15 pattern of our own that repeats every 14 squares in
+  // all directions, so the edge of one copy is also the edge of the next.
+  const TILE15 = (function () {
+    const g = Array.from({ length: 15 }, () => Array(15).fill(''));
+    const defs = {
+      TP: [[0, 3]],
+      DP: [[1, 1], [4, 4], [2, 6], [7, 7]],
+      TL: [[1, 5], [5, 5], [3, 7]],
+      DL: [[0, 0], [2, 2], [3, 4], [6, 6], [0, 7], [5, 0]],
+    };
+    for (const type in defs) {
+      for (const [r, c] of defs[type]) {
+        for (const [a, b] of [[r, c], [c, r]]) {
+          for (const [x, y] of [[a, b], [14 - a, b], [a, 14 - b], [14 - a, 14 - b]]) g[x][y] = type;
+        }
+      }
+    }
+    return g;
+  })();
+  const mod = (n, m) => ((n % m) + m) % m;
+  const premium = (r, c) => TILE15[mod(r + 7, PERIOD)][mod(c + 7, PERIOD)];
+  const key = (r, c) => r + ',' + c;
+  const cellAt = (board, r, c) => board[key(r, c)] || null;
+  const emptyBoard = () => ({});
+  const isEmptyBoard = (board) => Object.keys(board).length === 0;
+  const inLimit = (r, c) => Math.abs(r) <= LIMIT && Math.abs(c) <= LIMIT;
+
+  // Rectangle covered by the placed tiles (null if there are none).
+  function bounds(board) {
+    let b = null;
+    for (const k in board) {
+      const [r, c] = k.split(',').map(Number);
+      if (!b) b = { r0: r, r1: r, c0: c, c1: c };
+      else { b.r0 = Math.min(b.r0, r); b.r1 = Math.max(b.r1, r); b.c0 = Math.min(b.c0, c); b.c1 = Math.max(b.c1, c); }
+    }
+    return b;
+  }
+
+  // Old games stored a 15×15 grid with its center at 7,7.
+  function fromGrid(grid) {
+    const board = {};
+    grid.forEach((row, r) => row.forEach((t, c) => { if (t) board[key(r - 7, c - 7)] = t; }));
+    return board;
+  }
+
+  // placements: [{r, c, l, b}]  (b = played with a blank)
+  // opts: { rack, bingo, premiums } taken from the room options
+  function evaluateMove(board, placements, opts) {
+    const o = opts || {};
+    const rackSize = o.rack || RACK, bingoPts = o.bingo == null ? BINGO : o.bingo, usePrem = o.premiums !== false;
+    const fail = (error) => ({ ok: false, error });
+    if (!placements.length) return fail('Poné al menos una ficha.');
+
+    const at = new Map();
+    for (const t of placements) {
+      if (!Number.isInteger(t.r) || !Number.isInteger(t.c) || !inLimit(t.r, t.c)) return fail('Casilla fuera del tablero.');
+      if (!LETTERS.includes(t.l)) return fail('Letra inválida.');
+      if (cellAt(board, t.r, t.c)) return fail('Esa casilla ya está ocupada.');
+      const k = key(t.r, t.c);
+      if (at.has(k)) return fail('Hay dos fichas en la misma casilla.');
+      at.set(k, t);
+    }
+    const get = (r, c) => at.get(key(r, c)) || cellAt(board, r, c);
+
+    const rows = new Set(placements.map((t) => t.r));
+    const cols = new Set(placements.map((t) => t.c));
+    let dir = null;
+    if (rows.size === 1 && cols.size > 1) dir = [0, 1];
+    else if (cols.size === 1 && rows.size > 1) dir = [1, 0];
+    else if (rows.size > 1 && cols.size > 1) return fail('Las fichas tienen que ir en una sola fila o columna.');
+
+    if (dir) {
+      const horiz = dir[0] === 0;
+      const fixed = horiz ? placements[0].r : placements[0].c;
+      const vals = placements.map((t) => (horiz ? t.c : t.r));
+      const min = Math.min(...vals), max = Math.max(...vals);
+      for (let i = min; i <= max; i++) {
+        if (!get(horiz ? fixed : i, horiz ? i : fixed)) return fail('Las fichas tienen que quedar pegadas, sin huecos.');
+      }
+    }
+
+    if (isEmptyBoard(board)) {
+      if (!at.has(key(CENTER, CENTER))) return fail('La primera palabra tiene que pasar por la estrella del centro.');
+      if (placements.length < 2) return fail('La primera palabra necesita al menos 2 letras.');
+    } else {
+      const touches = placements.some((t) =>
+        [[1, 0], [-1, 0], [0, 1], [0, -1]].some(([dr, dc]) => cellAt(board, t.r + dr, t.c + dc))
+      );
+      if (!touches) return fail('La palabra tiene que conectarse con las fichas del tablero.');
+    }
+
+    function cellsAt(r, c, dr, dc) {
+      while (get(r - dr, c - dc)) { r -= dr; c -= dc; }
+      const cells = [];
+      while (get(r, c)) { cells.push([r, c]); r += dr; c += dc; }
+      return cells;
+    }
+    function score(cells, main) {
+      let sum = 0, mult = 1, word = '';
+      for (const [r, c] of cells) {
+        const t = get(r, c);
+        word += t.l;
+        let v = t.b ? 0 : VALUES[t.l] || 0;
+        if (usePrem && at.has(key(r, c))) {
+          const p = premium(r, c);
+          if (p === 'DL') v *= 2;
+          else if (p === 'TL') v *= 3;
+          else if (p === 'DP') mult *= 2;
+          else if (p === 'TP') mult *= 3;
+        }
+        sum += v;
+      }
+      return { word, score: sum * mult, cells, main };
+    }
+
+    // Main word: the one the new tiles run along. Cross words: the ones each new tile
+    // forms in the other direction with letters already on the board.
+    let main = dir || [0, 1];
+    if (!dir && cellsAt(placements[0].r, placements[0].c, 0, 1).length < 2) main = [1, 0];
+    const cross = [main[1], main[0]];
+    const words = [];
+    const first = cellsAt(placements[0].r, placements[0].c, main[0], main[1]);
+    if (first.length > 1) words.push(score(first, true));
+    for (const t of placements) {
+      const cells = cellsAt(t.r, t.c, cross[0], cross[1]);
+      if (cells.length > 1) words.push(score(cells, false));
+    }
+    if (!words.length) return fail('Formá una palabra de al menos 2 letras.');
+
+    const bingo = placements.length === rackSize && bingoPts > 0;
+    const total = words.reduce((s, w) => s + w.score, 0) + (bingo ? bingoPts : 0);
+    return { ok: true, words, score: total, bingo, bingoPts };
+  }
+
+  // ---- room options
+  // Allowed values for each option. DEFAULTS is used when one is missing or invalid.
+  const OPTIONS = {
+    rack: [5, 7, 9],
+    win: ['classic', 'target', 'rounds'],
+    target: [100, 150, 200, 250, 300],
+    rounds: [5, 8, 10, 15],
+    turnTime: [0, 60, 120, 180, 300],
+    bag: ['small', 'normal', 'large'],
+    blanks: [0, 2, 4],
+    bingo: [0, 25, 50],
+    premiums: [true, false],
+    dict: ['strict', 'warn', 'off'],
+    challenges: [true, false],
+  };
+  const DEFAULTS = {
+    rack: 7, win: 'classic', target: 150, rounds: 10, turnTime: 0,
+    bag: 'normal', blanks: 2, bingo: 50, premiums: true, dict: 'strict', challenges: true,
+  };
+  function normConfig(c, base) {
+    const out = {};
+    const b = base || DEFAULTS;
+    for (const k in OPTIONS) {
+      const v = c && c[k];
+      out[k] = OPTIONS[k].includes(v) ? v : b[k];
+    }
+    return out;
+  }
+  // Games from before rooms existed: 2 players, classic rules.
+  const LEGACY = normConfig({ dict: 'off' });
+  const moveOpts = (cfg) => ({ rack: cfg.rack, bingo: cfg.bingo, premiums: cfg.premiums });
+  const BAG_SCALE = { small: 0.7, normal: 1, large: 1.5 };
+  // How many of each letter go in the bag for the chosen size. There is no player limit:
+  // from the seventh player on, the bag grows in proportion so there is enough for everyone.
+  const BAG_PLAYERS = 6;
+  function bagCounts(cfg, players = 2) {
+    const f = (BAG_SCALE[cfg.bag] || 1) * Math.max(1, players / BAG_PLAYERS);
+    const out = {};
+    for (const l in TILES) out[l] = l === '?' ? cfg.blanks : Math.max(1, Math.round(TILES[l][0] * f));
+    return out;
+  }
+  const bagSize = (cfg, players) => Object.values(bagCounts(cfg, players)).reduce((s, n) => s + n, 0);
+  // Ready players needed to start: 75% rounded up, at least 2.
+  const readyNeeded = (n) => Math.max(2, Math.ceil(n * 0.75));
+  // Votes needed to reject a move: 2/3 of the other players (n = all players, author included).
+  const rejectNeeded = (n) => Math.ceil(((n - 1) * 2) / 3);
+
+  return {
+    CENTER, RACK, BINGO, LIMIT, TILES, VALUES, LETTERS, premium, key, cellAt, emptyBoard, isEmptyBoard, inLimit, bounds, fromGrid, evaluateMove,
+    OPTIONS, DEFAULTS, LEGACY, normConfig, moveOpts, bagCounts, bagSize, readyNeeded, rejectNeeded,
+  };
+});
