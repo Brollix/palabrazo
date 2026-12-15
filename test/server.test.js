@@ -18,16 +18,64 @@ test('a room has a 4-character code that works in lowercase', async () => {
 });
 
 test('only the host configures and kicks, and changing the options clears the ready marks', async () => {
-  const room = await srv.lobby(3);
-  assert.equal((await room.act(1, 'config', { config: { rack: 9 } })).http, 400);
+  const room = await srv.lobby(4);
+  assert.equal((await room.act(1, 'config', { config: { rack: 5 } })).http, 400);
   assert.equal((await room.act(1, 'kick', { player: 2 })).http, 400);
-  await room.act(1, 'ready', { ready: true });
-  const g = await room.act(0, 'config', { config: { rack: 9, target: 300 } });
+  assert.equal((await room.act(1, 'ready', { ready: true, config: { rack: 5 } })).config.rack, 7);
+  let g = await room.act(0, 'config', { config: { rack: 9, target: 300 } });
   assert.equal(g.config.rack, 9);
   assert.equal(g.config.target, 300);
-  assert.equal(g.players.some((p) => p.ready), false);
+  assert.ok(g.players.every((p) => !p.ready));
+  // options and mark can come together
+  await room.act(1, 'ready', { ready: true });
+  g = await room.act(0, 'ready', { ready: true, config: { rack: 5 } });
+  assert.equal(g.config.rack, 5);
+  assert.deepEqual(g.players.map((p) => p.ready), [true, false, false, false]);
+});
+
+test('nobody accepts options they have not seen', async () => {
+  const room = await srv.lobby(3);
+  const { configRev } = await room.get(1);
+  await room.act(0, 'config', { config: { rack: 9 } });
+  assert.equal((await room.act(1, 'ready', { ready: true, rev: configRev })).players[1].ready, false);
+  assert.equal((await room.act(1, 'ready', { ready: true, rev: configRev + 1 })).players[1].ready, true);
+});
+
+test('the host kicks a player', async () => {
+  const room = await srv.lobby(3);
   assert.equal((await room.act(0, 'kick', { player: 2 })).players.length, 2);
   assert.equal((await room.get(2)).you, -1);
+});
+
+test('the game starts without the host when 75% are ready', async () => {
+  const room = await srv.lobby(4);
+  await room.act(0, 'config', { config: { rack: 5 } });
+  for (const i of [1, 2]) assert.equal((await room.act(i, 'ready', { ready: true })).status, 'lobby');
+  const g = await room.act(3, 'ready', { ready: true });
+  assert.equal(g.status, 'playing');
+  assert.ok(g.players.every((p) => p.tiles === 5));
+});
+
+test('a request waits for news and answers as soon as something changes', async () => {
+  const quick = await startServer({ WAIT_MS: '1500' });
+  try {
+    const room = await quick.lobby(2);
+    const { version } = await room.get(0);
+    const ask = (wait) => quick.call(`/games/${room.id}?since=${version}&wait=${wait}`, room.tokens[0]);
+    let t = Date.now();
+    assert.equal((await ask('11')).unchanged, true);
+    assert.ok(Date.now() - t >= 1400);
+    // what the browser shows about who is connected is out of date: answers at once
+    t = Date.now();
+    assert.deepEqual((await ask('10')).online, [true, true]);
+    assert.ok(Date.now() - t < 500);
+    t = Date.now();
+    const news = ask('11');
+    await new Promise((ok) => setTimeout(ok, 200));
+    await room.act(1, 'chat', { text: 'hola' });
+    assert.equal((await news).log.at(-1).text, 'hola');
+    assert.ok(Date.now() - t < 900);
+  } finally { await quick.stop(); }
 });
 
 test('the next player becomes host when the host leaves', async () => {

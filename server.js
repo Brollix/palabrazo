@@ -53,11 +53,17 @@ const store = BUCKET
       },
       async save(game) {
         const name = encodeURIComponent(`games/${game.id}.json`);
-        const r = await fetch(`https://storage.googleapis.com/upload/storage/v1/b/${BUCKET}/o?uploadType=media&name=${name}`, {
-          method: 'POST',
-          headers: { Authorization: 'Bearer ' + (await gcsAuth()), 'Content-Type': 'application/json' },
-          body: JSON.stringify(game),
-        });
+        let r;
+        // The bucket takes about one write per second for each object: past that it answers 429.
+        for (let i = 0; i < 4; i++) {
+          if (i) await new Promise((ok) => setTimeout(ok, 250 * 2 ** i));
+          r = await fetch(`https://storage.googleapis.com/upload/storage/v1/b/${BUCKET}/o?uploadType=media&name=${name}`, {
+            method: 'POST',
+            headers: { Authorization: 'Bearer ' + (await gcsAuth()), 'Content-Type': 'application/json' },
+            body: JSON.stringify(game),
+          });
+          if (r.status !== 429) break;
+        }
         if (!r.ok) throw new Error('gcs save ' + r.status + ' ' + (await r.text()));
       },
     }
@@ -115,12 +121,18 @@ function getGame(rawId) {
   return cache.get(id);
 }
 
-const saving = new Map();
+// One save at a time per game. Changes that arrive meanwhile share the next one, which writes them all.
+const saving = new Map(); // id -> { now, next }
 function persist(game) {
-  const prev = saving.get(game.id) || Promise.resolve();
-  const next = prev.catch(() => {}).then(() => store.save(game));
-  saving.set(game.id, next);
-  return next;
+  if (!saving.has(game.id)) saving.set(game.id, { now: Promise.resolve(), next: null });
+  const s = saving.get(game.id);
+  if (!s.next) {
+    s.next = s.now.catch(() => {}).then(() => {
+      s.next = null;
+      return (s.now = store.save(game));
+    });
+  }
+  return s.next;
 }
 
 // ---------------------------------------------------------------- rules
@@ -183,7 +195,7 @@ const QUIPS = {
 };
 
 // ---------------------------------------------------------------- who is connected
-// Kept in memory only: token -> { seen, hits }. Everybody polls, so silence means they left.
+// Kept in memory only: token -> { seen, hits }. Everybody keeps asking for news, so silence means they left.
 const ONLINE_MS = +process.env.ONLINE_MS || 90000;
 const BOOT = Date.now();
 const presence = new Map();
@@ -195,6 +207,7 @@ function touch(token) {
 }
 // Right after a restart nobody has polled yet, so everybody gets the benefit of the doubt.
 const isOnline = (pl) => Date.now() - (presence.has(pl.token) ? presence.get(pl.token).seen : BOOT) < ONLINE_MS;
+const onlineKey = (game) => game.players.map((pl) => Number(isOnline(pl))).join('');
 setInterval(() => {
   for (const [token, a] of presence) if (Date.now() - a.seen > 86400000) presence.delete(token);
 }, 3600000).unref();
@@ -238,7 +251,7 @@ function startGame(game) {
   setDeadline(game);
   log(game, `¡Arranca la partida ${game.gameNo} con ${game.players.length} jugadores! Empieza ${game.players[game.turn].name}.`);
 }
-// Starts on its own with at least 2 connected players and 75% of them ready.
+// Starts on its own with at least 2 connected players and 75% of them ready, with or without the host.
 function maybeStart(game) {
   if (game.status !== 'lobby') return false;
   const here = game.players.filter(isOnline);
@@ -545,6 +558,13 @@ function removePlayer(game, i, text) {
   }
   maybeStart(game);
 }
+// `rev` is the version of the options the player was looking at: nobody accepts options they have not seen.
+function setReady(game, p, body) {
+  if (body.config && p === game.host) setConfig(game, p, body.config);
+  else if (body.ready && Number.isInteger(body.rev) && body.rev !== (game.configRev || 0)) return;
+  game.players[p].ready = !!body.ready;
+  maybeStart(game);
+}
 function setConfig(game, p, patch) {
   if (p !== game.host) fail('Solo quien armó la sala puede cambiar la configuración.');
   const next = G.normConfig({ ...game.config, ...(patch || {}) }, game.config);
@@ -558,6 +578,34 @@ function setConfig(game, p, patch) {
 function clockIn(game) {
   const t = game.vote ? game.vote.until : game.deadline;
   return t ? Math.max(0, t - Date.now()) : null;
+}
+
+// Holds a request until the game changes, so the players do not have to keep asking.
+// Only looks: if the clock ran out it answers, and the next request does the rest.
+const WAIT_MS = +process.env.WAIT_MS || 25000;
+const MAX_HELD = 60; // the service takes 80 requests at once and the actions need room
+const waiting = new Map(); // id -> Set of functions that wake the held requests
+let held = 0;
+const wake = (game) => (waiting.get(game.id) || []).forEach((go) => go());
+async function waitForNews(game, since, online, token, res) {
+  if (held >= MAX_HELD) return;
+  const until = Date.now() + WAIT_MS;
+  let open = true, go = () => {};
+  const wakeMe = () => go();
+  res.on('close', () => { open = false; go(); });
+  if (!waiting.has(game.id)) waiting.set(game.id, new Set());
+  const set = waiting.get(game.id).add(wakeMe);
+  held++;
+  try {
+    while (open && Date.now() < until && game.version === since && onlineKey(game) === online && clockIn(game) !== 0) {
+      if (game.players.some((pl) => pl.token === token)) touch(token);
+      await new Promise((ok) => { const t = setTimeout(ok, 1000); go = () => { clearTimeout(t); ok(); }; });
+    }
+  } finally {
+    held--;
+    set.delete(wakeMe);
+    if (!set.size && waiting.get(game.id) === set) waiting.delete(game.id);
+  }
 }
 
 function view(game, p, token) {
@@ -604,13 +652,19 @@ function readBody(req) {
   });
 }
 
+// Compressed, and not sent again while the browser has the current copy.
 async function serveStatic(req, res, pathname) {
   const file = pathname === '/' ? 'index.html' : pathname.slice(1);
   if (!/^[a-z0-9_-]+\.(html|js|css|svg)$/i.test(file)) return send(res, 404, { error: 'No encontrado' });
   try {
     const data = await fsp.readFile(path.join(PUBLIC, file));
-    res.writeHead(200, { 'Content-Type': TYPES[path.extname(file)], 'Cache-Control': 'no-cache' });
-    res.end(data);
+    const etag = `W/"${crypto.createHash('sha1').update(data).digest('base64url')}"`;
+    const headers = { 'Content-Type': TYPES[path.extname(file)], 'Cache-Control': 'no-cache', ETag: etag, Vary: 'Accept-Encoding' };
+    if (req.headers['if-none-match'] === etag) { res.writeHead(304, headers); return res.end(); }
+    const gzip = /\bgzip\b/.test(req.headers['accept-encoding'] || '');
+    if (gzip) headers['Content-Encoding'] = 'gzip';
+    res.writeHead(200, headers);
+    res.end(gzip ? zlib.gzipSync(data) : data);
   } catch {
     send(res, 404, { error: 'No encontrado' });
   }
@@ -643,8 +697,9 @@ async function handleApi(req, res, url) {
   const action = parts[3];
 
   if (req.method === 'GET' && !action) {
-    if (tick(game)) { game.version++; await persist(game); }
-    const since = Number(url.searchParams.get('since'));
+    if (tick(game)) { game.version++; wake(game); await persist(game); }
+    const since = Number(url.searchParams.get('since')), online = url.searchParams.get('wait');
+    if (since && online) await waitForNews(game, since, online, token, res);
     if (since && since === game.version) return send(res, 200, { unchanged: true, version: game.version, deadlineIn: clockIn(game), online: game.players.map(isOnline) });
     return send(res, 200, view(game, seat(token), token));
   }
@@ -652,7 +707,7 @@ async function handleApi(req, res, url) {
 
   const body = await readBody(req);
   // saved separately: if the action then fails, the timeout still counts
-  if (tick(game)) { game.version++; await persist(game); }
+  if (tick(game)) { game.version++; wake(game); await persist(game); }
   const before = JSON.stringify(game);
   const p = seat(token);
   let extra = {};
@@ -679,7 +734,7 @@ async function handleApi(req, res, url) {
       }
     } else if (game.status === 'lobby') {
       if (p < 0) fail('No estás en esta sala.');
-      if (action === 'ready') { game.players[p].ready = !!body.ready; maybeStart(game); }
+      if (action === 'ready') setReady(game, p, body);
       else if (action === 'config') setConfig(game, p, body.config);
       else if (action === 'leave') removePlayer(game, p, '$ salió de la sala.');
       else if (action === 'kick') {
@@ -713,6 +768,7 @@ async function handleApi(req, res, url) {
     throw e;
   }
   game.version++;
+  wake(game);
   await persist(game);
   return send(res, 200, { ...view(game, seat(me), me), ...extra });
 }

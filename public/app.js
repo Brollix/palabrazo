@@ -23,12 +23,19 @@ const S = {
   exch: null,    // Set of ids to swap (exchange mode)
   cursor: null,  // {r, c, dir:'h'|'v'}
   nextId: 1, busy: false,
+  cfg: null,     // options the host changed that the server has not confirmed yet
+  cfgDue: false, // it is time to send them
+  want: null,    // ready mark that the server has not confirmed yet
+  syncing: false, // a request with the mark or the options is on its way
+  news: 0,       // when something last changed
+  ctl: null,     // AbortController of the request waiting for news
   react: null,   // id of the chat entry with the emoji picker open
   seen: 0,       // last chat entry read
 };
 
-async function api(path, body, token = S.token) {
+async function api(path, body, token = S.token, signal) {
   const r = await fetch('/api' + path, {
+    signal,
     method: body !== undefined ? 'POST' : 'GET',
     headers: { 'Content-Type': 'application/json', 'X-Token': token || '' },
     body: body !== undefined ? JSON.stringify(body) : undefined,
@@ -94,13 +101,15 @@ function route() {
   const t = p.get('t');
   if (id && t) { local.set(id, { token: t }); history.replaceState(null, '', '#g=' + id); }
   S.loop++;
-  Object.assign(S, { id, g: null, version: 0, rack: [], pending: [], sel: null, exch: null, cursor: null, react: null, seen: 0 });
+  Object.assign(S, { id, g: null, version: 0, rack: [], pending: [], sel: null, exch: null, cursor: null, react: null, seen: 0, cfg: null, cfgDue: false, want: null, syncing: false, news: Date.now() });
+  if (S.ctl) S.ctl.abort();
   openChat(false);
   $('#chatLog').innerHTML = ''; $('#chatLog')._html = null; $('#chatBadge').hidden = true;
   document.title = 'Palabrazo';
   if (!id) return renderHome();
   const saved = local.get(id) || {};
   S.token = saved.token || null;
+  clearTimeout(cfgTimer); cfgTimer = null;
   if (S.autoJoin !== id) S.autoJoin = null;
   const roomish = id.length === 4 && !['playing', 'finished'].includes(saved.status);
   show(roomish ? 'lobby' : 'game');
@@ -114,33 +123,48 @@ function route() {
 }
 window.addEventListener('hashchange', route);
 
+// The server holds each request until something changes (25 s at most), so news arrive at once with
+// few requests. After 10 minutes without any, it goes back to asking now and then.
 async function poll(loop) {
   let fails = 0;
   while (loop === S.loop) {
+    const asked = Date.now(), since = S.version, idle = asked - S.news > 600000;
+    const ctl = (S.ctl = new AbortController());
+    const timer = setTimeout(() => ctl.abort(), 40000);
+    let changed = false;
     try {
-      const g = await api(`/games/${S.id}?since=${S.version}`);
+      const online = S.g ? S.g.online.map(Number).join('') : '';
+      const g = await api(`/games/${S.id}?since=${since}${since && !idle ? '&wait=' + online : ''}`, undefined, S.token, ctl.signal);
       if (loop !== S.loop) return;
       fails = 0; $('#netStatus').textContent = '';
       if (g.unchanged) {
-        setClock(g.deadlineIn);
-        if (S.g && String(g.online) !== String(S.g.online)) { S.g.online = g.online; render(); }
+        if (g.version === S.version) setClock(g.deadlineIn);
+        if (S.g && g.version === S.version && String(g.online) !== String(S.g.online)) { changed = true; S.g.online = g.online; render(); }
       }
-      else if (g.version !== S.version) apply(g);
+      // an answer to one of our own actions may have arrived first
+      else if (g.version > S.version || (g.version !== S.version && since === S.version)) { changed = true; S.news = Date.now(); apply(g); }
+      else changed = true;
     } catch (e) {
       if (loop !== S.loop) return;
       if (e.status === 404) { show('missing'); return; }
       if (++fails > 1) $('#netStatus').textContent = 'Reconectando…';
-    }
-    await sleep(document.hidden ? 15000 : fails ? 4000 : 2000);
+    } finally { clearTimeout(timer); }
+    // An early answer without news means the server is not holding requests: do not hammer it.
+    await sleep(fails ? 4000 : idle ? 30000 : changed || Date.now() - asked > 2000 ? 100 : 2000);
   }
 }
 document.addEventListener('visibilitychange', () => {
-  if (!document.hidden && S.id) { S.loop++; poll(S.loop); }
+  if (document.hidden || !S.id) return;
+  S.loop++; S.news = Date.now();
+  if (S.ctl) S.ctl.abort(); // it may have died while the phone was asleep
+  poll(S.loop);
 });
 
 function apply(g) {
   const prev = S.g;
+  if (prev && prev.id === g.id && g.version < S.version) return; // late answer: we already have something newer
   S.g = g; S.version = g.version;
+  if (g.status !== 'lobby') S.cfg = S.want = null;
   setClock(g.deadlineIn);
   S.pending = S.pending.filter((p) => !Game.cellAt(g.board, p.r, p.c));
   syncRack(g.rack);
@@ -158,7 +182,7 @@ function apply(g) {
     if (prev.status === 'lobby' && g.status === 'playing') { toast('¡Arrancó la partida!'); if (navigator.vibrate) navigator.vibrate(100); }
     else if (prev.status === 'finished' && g.status === 'lobby') toast('De vuelta en la sala: pónganse listos para la próxima.');
     else if (prev.status === 'finished' && g.status === 'playing') toast('Se rechazó la última jugada: la partida sigue.');
-    else if (g.status === 'lobby' && prev.configRev !== g.configRev && g.you !== g.host && g.you >= 0) toast(`${g.players[g.host].name} cambió la configuración: volvé a ponerte listo.`);
+    else if (g.status === 'lobby' && prev.configRev !== g.configRev && g.you !== g.host && g.you >= 0 && prev.you >= 0 && prev.players[prev.you].ready) toast(`${g.players[g.host].name} cambió la configuración: volvé a ponerte listo.`);
     else if (g.status === 'lobby' && prev.you >= 0 && g.you < 0 && !g.away && !S.leaving) toast('Te sacaron de la sala.');
   }
   // vote: tell the player when it starts and how it ended
@@ -288,9 +312,12 @@ function winText(c) {
   return 'Gana quien tenga más puntos cuando se terminan las fichas';
 }
 function renderLobby() {
-  const g = S.g, c = g.config, n = g.players.length;
+  const g = S.g, n = g.players.length;
   const host = g.you === g.host;
-  const me = g.players[g.you];
+  const c = host && S.cfg ? Game.normConfig({ ...g.config, ...S.cfg }, g.config) : g.config;
+  const players = g.players.map((p, i) => (i === g.you && S.want !== null ? { ...p, ready: S.want } : p));
+  const me = players[g.you], boss = players[g.host];
+  const open = host && !me.ready; // the options can still be changed
   $('#roomCode').textContent = g.id;
   $('#roomLink').value = roomLink();
   $('#shareRoom').hidden = !canShare();
@@ -310,7 +337,7 @@ function renderLobby() {
     $('#lobbyJoinBtn').textContent = 'Entrar a la sala';
   }
   $('#lobbyCount').textContent = String(n);
-  const html = g.players.map((p, i) => `<li class="${p.ready ? 'ready' : ''}${i === g.you ? ' me' : ''}${g.online[i] ? '' : ' off'}">
+  const html = players.map((p, i) => `<li class="${p.ready ? 'ready' : ''}${i === g.you ? ' me' : ''}${g.online[i] ? '' : ' off'}">
       <span class="lname">${i === g.host ? '<span title="Arma la configuración">👑</span> ' : ''}${esc(p.name)}${i === g.you ? ' <small>(vos)</small>' : ''}</span>
       ${p.wins ? `<span class="wins" title="Partidas ganadas en esta sala">🏆 ${p.wins}</span>` : ''}
       <span class="lstate">${!g.online[i] ? '💤 Desconectado' : p.ready ? '✓ Listo' : 'Esperando…'}</span>
@@ -320,7 +347,7 @@ function renderLobby() {
   if (lp._html !== html) { lp.innerHTML = html; lp._html = html; }
 
   // Only connected players count.
-  const here = g.players.filter((_, i) => g.online[i]);
+  const here = players.filter((_, i) => g.online[i]);
   const ready = here.filter((p) => p.ready).length;
   const need = Game.readyNeeded(here.length);
   $('#readyInfo').innerHTML = here.length < 2
@@ -334,20 +361,20 @@ function renderLobby() {
   }
   $('#leaveRoom').hidden = g.you < 0;
 
-  $('#cfgNote').innerHTML = host
-    ? 'Vos elegís cómo se juega. Si cambiás algo, todos tienen que volver a ponerse listos.'
-    : `La configuración la elige <b>${esc(g.players[g.host] ? g.players[g.host].name : '')}</b>.`;
+  $('#cfgNote').innerHTML = open ? 'Vos elegís cómo se juega y los demás lo van viendo. Si cambiás algo, tienen que volver a ponerse listos.'
+    : host ? 'Para cambiar algo, tocá <b>Ya no estoy listo</b>.'
+    : `La configuración la elige <b>${esc(boss ? boss.name : '')}</b>.`;
   const form = CFG_UI.map((u) => {
     const chips = Game.OPTIONS[u.k].map((v) => {
       const label = u.opts ? u.opts[v] : u.fmt ? u.fmt(v, c, n) : String(v);
-      return `<button class="chip${c[u.k] === v ? ' on' : ''}" data-k="${u.k}" data-v='${JSON.stringify(v)}' ${host ? '' : 'disabled'}>${esc(label)}</button>`;
+      return `<button class="chip${c[u.k] === v ? ' on' : ''}" data-k="${u.k}" data-v='${JSON.stringify(v)}' ${open ? '' : 'disabled'}>${esc(label)}</button>`;
     }).join('');
     const tip = u.hint ? u.hint(c, n) : '';
     const extra = tip ? `<div class="cfg-hint">${tip}</div>` : '';
     return `<div class="cfg-row"><div class="cfg-label">${u.label}</div><div class="chips">${chips}</div>${extra}</div>`;
   }).join('');
   const cf = $('#cfgForm');
-  cf.classList.toggle('readonly', !host);
+  cf.classList.toggle('readonly', !open);
   if (cf._html !== form) { cf.innerHTML = form; cf._html = form; }
 }
 async function joinRoom(name) {
@@ -367,12 +394,59 @@ $('#lobbyJoinBtn').onclick = () => {
   joinRoom(name);
 };
 $('#lobbyName').onkeydown = (e) => { if (e.key === 'Enter') $('#lobbyJoinBtn').click(); };
-$('#readyBtn').onclick = () => { const me = S.g && S.g.players[S.g.you]; if (me) act('ready', { ready: !me.ready }); };
+// The mark changes on screen right away and is sent behind.
+$('#readyBtn').onclick = () => {
+  const me = S.g && S.g.players[S.g.you];
+  if (!me) return;
+  S.want = !(S.want === null ? me.ready : S.want);
+  renderLobby();
+  syncRoom(S.id);
+};
+// The options change on screen right away too, and go out together at most once per second.
+let cfgTimer = null;
+function changeConfig(patch) {
+  S.cfg = { ...S.cfg, ...patch };
+  renderLobby();
+  sendConfigIn(1000);
+}
+function sendConfigIn(ms) {
+  if (!cfgTimer) cfgTimer = setTimeout(() => { cfgTimer = null; S.cfgDue = true; syncRoom(S.id); }, ms);
+}
+// One request at a time, so an old one never arrives after a newer one.
+async function syncRoom(id) {
+  if (S.syncing) return;
+  S.syncing = true;
+  try {
+    while (S.id === id && (S.want !== null || (S.cfgDue && S.cfg))) {
+      const ready = S.want, sent = S.cfg, now = S.g.config;
+      S.cfgDue = false;
+      if (ready === null && JSON.stringify(Game.normConfig({ ...now, ...sent }, now)) === JSON.stringify(Game.normConfig(now))) { S.cfg = null; break; }
+      const res = ready === null
+        ? await api(`/games/${id}/config`, { config: sent })
+        : await api(`/games/${id}/ready`, { ready, rev: S.g.configRev, config: sent || undefined });
+      if (S.id !== id) return;
+      if (S.want === ready) S.want = null;
+      if (S.cfg === sent) S.cfg = null;
+      apply(res);
+      if (ready && res.status === 'lobby' && res.you >= 0 && !res.players[res.you].ready) toast('Justo cambió la configuración: mirala y volvé a ponerte listo.');
+    }
+  } catch (e) {
+    if (S.id !== id) return;
+    const inLobby = S.g.status === 'lobby';
+    if (S.want !== null || (e.status && inLobby)) toast(e.message);
+    S.want = null;
+    if (e.status || !inLobby) S.cfg = null;
+    else if (S.cfg) sendConfigIn(3000); // no connection: try again
+    render();
+  } finally {
+    if (S.id === id) S.syncing = false;
+  }
+}
 $('#cfgForm').addEventListener('click', (e) => {
   const b = e.target.closest('.chip');
   if (!b) return;
   if (b.disabled || b.classList.contains('on')) return;
-  act('config', { config: { [b.dataset.k]: JSON.parse(b.dataset.v) } });
+  changeConfig({ [b.dataset.k]: JSON.parse(b.dataset.v) });
 });
 $('#lobbyPlayers').addEventListener('click', async (e) => {
   const b = e.target.closest('[data-kick]');
@@ -559,15 +633,20 @@ const myTurn = () => S.g && S.g.status === 'playing' && S.g.turn === S.g.you && 
 // Dictionary: asks the server about the words in the move and remembers the answers.
 const dictMode = () => (S.g && S.g.config && S.g.config.dict) || 'off';
 const known = new Map(); // word -> true | false | null (asking)
+let askTimer;
 function checkWords(words) {
+  clearTimeout(askTimer);
   if (dictMode() === 'off') return;
   const ask = [...new Set(words)].filter((w) => !known.has(w));
   if (!ask.length) return;
-  ask.forEach((w) => known.set(w, null));
-  api('/words?w=' + encodeURIComponent(ask.join(','))).then((r) => {
-    ask.forEach((w) => (w in r.words ? known.set(w, r.words[w]) : known.delete(w)));
-    if (S.g) render();
-  }).catch(() => ask.forEach((w) => known.delete(w)));
+  // waits for a pause, so the halves of a word that is being built are not asked about
+  askTimer = setTimeout(() => {
+    ask.forEach((w) => known.set(w, null));
+    api('/words?w=' + encodeURIComponent(ask.join(','))).then((r) => {
+      ask.forEach((w) => (w in r.words ? known.set(w, r.words[w]) : known.delete(w)));
+      if (S.g) render();
+    }).catch(() => ask.forEach((w) => known.delete(w)));
+  }, 400);
 }
 const isBad = (w) => dictMode() !== 'off' && known.get(w) === false;
 const badWords = (ev) => (ev.ok ? [...new Set(ev.words.map((w) => w.word).filter(isBad))] : []);

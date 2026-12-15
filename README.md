@@ -69,7 +69,7 @@ deploy.ps1           First deploy to Google Cloud Run
 .github/workflows/   Tests and deploys every push to main
 ```
 
-The server checks every move with the same rules the browser uses for its preview. Clients poll for changes every two seconds, and each player is identified by a secret token kept in their browser.
+The server checks every move with the same rules the browser uses for its preview. Clients ask for news with a request that the server holds until something changes (25 seconds at most). While the host picks the options, the changes go out together, once per second at most. Each player is identified by a secret token kept in their browser.
 
 | Request | Purpose |
 | --- | --- |
