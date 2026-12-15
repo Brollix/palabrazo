@@ -268,13 +268,10 @@ const roomLink = () => `${location.origin}/#g=${S.g.id}`;
 const canShare = () => !!navigator.share && matchMedia('(hover: none) and (pointer: coarse)').matches;
 // What can be configured, in display order.
 const CFG_UI = [
-  { k: 'win', label: 'Cómo se gana', opts: { classic: 'Más puntos al final', target: 'Llegar a un puntaje', rounds: 'Por rondas' } },
-  { k: 'target', label: 'Puntaje para ganar', when: (c) => c.win === 'target' },
-  { k: 'rounds', label: 'Cantidad de rondas', when: (c) => c.win === 'rounds' },
+  { k: 'target', label: 'Puntaje para ganar', hint: (c, n) => `${winText(c)}. La bolsa se calcula sola: <b>${Game.bagSize(c, n)}</b> fichas para ${Math.max(2, n)} jugadores.` },
   { k: 'rack', label: 'Fichas en el atril' },
   { k: 'turnTime', label: 'Tiempo por turno', fmt: (v) => (v ? (v % 60 ? v + ' s' : v / 60 + ' min') : 'Sin límite') },
-  { k: 'bag', label: 'Fichas en la bolsa', fmt: (v, c, n) => `${{ small: 'Pocas', normal: 'Normal', large: 'Muchas' }[v]} (${Game.bagSize({ ...c, bag: v }, n)})` },
-  { k: 'blanks', label: 'Comodines', fmt: (v) => (v ? String(v) : 'Ninguno') },
+  { k: 'blanks', label: 'Comodines', fmt: (v, c, n) => (v ? `${{ 2: 'Normal', 4: 'Muchos' }[v]} (${Game.bagCounts({ ...c, blanks: v }, n)['?']})` : 'Ninguno') },
   { k: 'bingo', label: 'Premio por usar todas las fichas', fmt: (v) => (v ? '+' + v : 'Sin premio') },
   { k: 'premiums', label: 'Casillas de premio (L×2, P×3…)', fmt: (v) => (v ? 'Sí' : 'No') },
   { k: 'dict', label: 'Diccionario', opts: { strict: 'Estricto', warn: 'Solo avisa', off: 'Sin diccionario' }, hint: (c) => DICT_TXT[c.dict] },
@@ -286,7 +283,7 @@ const DICT_TXT = {
   off: 'No revisa nada: deciden ustedes.',
 };
 function winText(c) {
-  if (c.win === 'target') return `Gana el primero que llega a <b>${c.target}</b> puntos`;
+  if (Game.winMode(c) === 'target') return `Gana el primero que llega a <b>${c.target}</b> puntos`;
   if (c.win === 'rounds') return `Gana quien tenga más puntos después de <b>${c.rounds}</b> rondas`;
   return 'Gana quien tenga más puntos cuando se terminan las fichas';
 }
@@ -340,14 +337,14 @@ function renderLobby() {
   $('#cfgNote').innerHTML = host
     ? 'Vos elegís cómo se juega. Si cambiás algo, todos tienen que volver a ponerse listos.'
     : `La configuración la elige <b>${esc(g.players[g.host] ? g.players[g.host].name : '')}</b>.`;
-  const form = CFG_UI.filter((u) => !u.when || u.when(c)).map((u) => {
+  const form = CFG_UI.map((u) => {
     const chips = Game.OPTIONS[u.k].map((v) => {
       const label = u.opts ? u.opts[v] : u.fmt ? u.fmt(v, c, n) : String(v);
       return `<button class="chip${c[u.k] === v ? ' on' : ''}" data-k="${u.k}" data-v='${JSON.stringify(v)}' ${host ? '' : 'disabled'}>${esc(label)}</button>`;
     }).join('');
-    const tip = u.k === 'win' ? winText(c) + '.' : u.hint ? u.hint(c) : '';
+    const tip = u.hint ? u.hint(c, n) : '';
     const extra = tip ? `<div class="cfg-hint">${tip}</div>` : '';
-    return `<div class="cfg-row${u.when ? ' sub' : ''}"><div class="cfg-label">${u.label}</div><div class="chips">${chips}</div>${extra}</div>`;
+    return `<div class="cfg-row"><div class="cfg-label">${u.label}</div><div class="chips">${chips}</div>${extra}</div>`;
   }).join('');
   const cf = $('#cfgForm');
   cf.classList.toggle('readonly', !host);
@@ -814,7 +811,7 @@ function renderGoal() {
   } else {
     parts.push('🏁 ' + winText(c));
     if (c.win === 'rounds') { parts.push(`ronda <b>${g.round}</b> de ${c.rounds}`); hot = g.round >= c.rounds; pct = ((g.round - 1) / c.rounds) * 100; }
-    if (c.win === 'target') { parts.push(`${esc(sorted[0].name)} tiene <b>${sorted[0].score}</b>`); hot = sorted[0].score >= c.target * 0.8; pct = (sorted[0].score / c.target) * 100; }
+    if (Game.winMode(c) === 'target') { parts.push(`${esc(sorted[0].name)} tiene <b>${sorted[0].score}</b>`); hot = sorted[0].score >= c.target * 0.8; pct = (sorted[0].score / c.target) * 100; }
     if (g.bag > 0) parts.push(`quedan <b>${g.bag}</b> fichas en la bolsa`);
     else { hot = true; parts.push('<b>bolsa vacía</b>: el primero que use todas sus fichas termina'); }
     if (g.scoreless * 2 >= g.scorelessLimit) { hot = true; parts.push(`<b>${g.scoreless} de ${g.scorelessLimit}</b> turnos seguidos sin puntos`); }
@@ -825,7 +822,7 @@ function renderGoal() {
   const html = `<span class="sum-txt">${parts.join(' · ')}</span>` + (g.status === 'playing' ? `<span class="meter" title="${pct}%"><i style="width:${pct}%"></i></span>` : '');
   const sumEl = $('#goalSum');
   if (sumEl._html !== html) { sumEl.innerHTML = html; sumEl._html = html; }
-  const noPen = c.win !== 'classic' ? ' (si termina por puntaje o por rondas, no se resta nada)' : '';
+  const noPen = Game.winMode(c) !== 'classic' ? ` (si termina por ${c.win === 'rounds' ? 'rondas' : 'puntaje'}, no se resta nada)` : '';
   $('#goalBody').innerHTML = `<ul>
     <li><b>${winText(c)}.</b> ${g.status === 'playing' ? lead : ''}</li>
     <li>Siempre termina cuando <b>la bolsa está vacía y alguien usa todas sus fichas</b>: suma lo que les quedó a los demás, y cada uno lo resta.${g.bag > 0 ? ` Ahora quedan ${g.bag} en la bolsa.` : ` En el atril: ${g.players.map((p) => `${esc(p.name)} ${p.tiles}`).join(' · ')}.`}</li>

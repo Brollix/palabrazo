@@ -223,7 +223,6 @@ main:has(#game:not([hidden])) { max-width: none; }
 .cfg-note { font-size: 14px; margin: -2px 0 10px; }
 .cfg-row { padding: 9px 0; border-top: 1px solid var(--line); }
 .cfg-row:first-child { border-top: 0; padding-top: 0; }
-.cfg-row.sub { border-top: 0; padding-top: 0; }
 .cfg-label { font-size: 13.5px; font-weight: 600; color: var(--frame); margin-bottom: 6px; }
 .cfg-hint { font-size: 13px; color: var(--muted); margin-top: 6px; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }

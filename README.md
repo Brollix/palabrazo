@@ -9,7 +9,7 @@ Create a room, share the link or its 4-character code, and play from any browser
 ## Features
 
 - **Endless board.** It grows as you play, with pan and zoom. The premium squares repeat in every direction.
-- **No player limit.** From the seventh player on, the bag of tiles grows with the group.
+- **No player limit.** The bag is sized for the group and the target score, based on simulated games.
 - **Rooms.** The host picks the options and the game starts when 75% of the connected players are ready. After a game everybody goes back to the same room, with the same code and the wins so far.
 - **Late joiners welcome.** Anyone who arrives mid-game plays in the next turn, starting from 0 points. The host can close the room.
 - **Chat and reactions.** Messages and moves share one feed, and everything in it can get an emoji.
@@ -44,19 +44,16 @@ Open <http://localhost:8080>. Games are saved as JSON files in `./data`.
 
 | Option | Values |
 | --- | --- |
-| How to win | Most points when the tiles run out, first to a target score, or most points after a number of rounds |
-| Target score | 100, 150, 200, 250, 300 |
-| Rounds | 5, 8, 10, 15 |
+| Score to win | 100, 150, 200, 250, 300 |
 | Tiles per rack | 5, 7, 9 |
 | Time per turn | No limit, 1, 2, 3 or 5 minutes |
-| Bag size | Small, normal, large |
-| Blanks | 0, 2, 4 |
+| Blanks per 100 tiles | 0, 2, 4 |
 | Bonus for using every tile | 0, 25, 50 |
 | Premium squares | On, off |
 | Dictionary | Strict, warn only, off |
 | Rejecting moves | On, off |
 
-Any game also ends after three scoreless turns in a row per player.
+A game also ends when the bag is empty and somebody uses all their tiles, or after three scoreless turns in a row per player.
 
 ## How it works
 
@@ -66,6 +63,7 @@ public/game.js       Rules shared by the server and the browser
 public/app.js        Web client
 dict/                Word list and the files it is built from
 tools/build-dict.js  Builds the word list
+tools/simulate-bag.js  Bot games that measure how many tiles a target score takes
 test/                Tests (Node's built-in test runner)
 deploy.ps1           First deploy to Google Cloud Run
 .github/workflows/   Tests and deploys every push to main

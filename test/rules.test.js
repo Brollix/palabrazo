@@ -45,10 +45,22 @@ test('the premium pattern repeats in every direction', () => {
   }
 });
 
-test('the bag grows with the number of players', () => {
-  assert.equal(G.bagSize(G.DEFAULTS, 2), 100);
-  assert.equal(G.bagSize(G.DEFAULTS, 6), 100);
-  for (const n of [7, 20, 40, 100]) assert.ok(G.bagSize(G.DEFAULTS, n) > n * G.DEFAULTS.rack, `${n} players`);
+test('the bag grows with the players and the target score', () => {
+  const size = (n, c) => G.bagSize({ ...G.DEFAULTS, ...c }, n);
+  for (const n of [2, 3, 6, 10, 40]) {
+    assert.ok(size(n + 1) > size(n), `${n} players`);
+    assert.ok(size(n) > n * G.DEFAULTS.rack, `${n} players`);
+    for (const t of [100, 150, 200, 250]) assert.ok(size(n, { target: t + 50 }) > size(n, { target: t }), `${n} players, ${t} points`);
+  }
+  assert.ok(size(4, { premiums: false }) > size(4));
+  assert.equal(size(1), size(2));
+});
+
+test('blanks grow with the bag, and there are none when they are off', () => {
+  const blanks = (n, b) => G.bagCounts({ ...G.DEFAULTS, target: 300, blanks: b }, n)['?'];
+  assert.equal(blanks(10, 0), 0);
+  assert.ok(blanks(10, 2) > blanks(2, 2));
+  assert.ok(blanks(10, 4) > blanks(10, 2));
 });
 
 test('players needed to start and votes needed to reject', () => {
@@ -57,5 +69,5 @@ test('players needed to start and votes needed to reject', () => {
 });
 
 test('invalid options fall back to the defaults', () => {
-  assert.deepEqual(G.normConfig({ rack: 1000, win: 'nope', extra: true }), G.DEFAULTS);
+  assert.deepEqual(G.normConfig({ rack: 1000, target: 7, win: 'rounds', bag: 'small' }), G.DEFAULTS);
 });

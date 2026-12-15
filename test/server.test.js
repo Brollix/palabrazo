@@ -22,8 +22,9 @@ test('only the host configures and kicks, and changing the options clears the re
   assert.equal((await room.act(1, 'config', { config: { rack: 9 } })).http, 400);
   assert.equal((await room.act(1, 'kick', { player: 2 })).http, 400);
   await room.act(1, 'ready', { ready: true });
-  const g = await room.act(0, 'config', { config: { rack: 9, win: 'rounds' } });
+  const g = await room.act(0, 'config', { config: { rack: 9, target: 300 } });
   assert.equal(g.config.rack, 9);
+  assert.equal(g.config.target, 300);
   assert.equal(g.players.some((p) => p.ready), false);
   assert.equal((await room.act(0, 'kick', { player: 2 })).players.length, 2);
   assert.equal((await room.get(2)).you, -1);
@@ -46,7 +47,7 @@ test('the game starts with 75% ready', async () => {
 
 test('40 players: everybody gets tiles, turns go around, the room keeps them all', async () => {
   const n = 40;
-  const room = await srv.game(n, { rack: 9, bag: 'small' });
+  const room = await srv.game(n, { rack: 9, target: 100 });
   let g = await room.get(0);
   assert.ok(g.players.every((p) => p.tiles === 9));
   assert.equal(g.bagTotal, G.bagSize(g.config, n));

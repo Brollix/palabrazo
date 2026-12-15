@@ -162,11 +162,8 @@
   // Allowed values for each option. DEFAULTS is used when one is missing or invalid.
   const OPTIONS = {
     rack: [5, 7, 9],
-    win: ['classic', 'target', 'rounds'],
     target: [100, 150, 200, 250, 300],
-    rounds: [5, 8, 10, 15],
     turnTime: [0, 60, 120, 180, 300],
-    bag: ['small', 'normal', 'large'],
     blanks: [0, 2, 4],
     bingo: [0, 25, 50],
     premiums: [true, false],
@@ -174,8 +171,8 @@
     challenges: [true, false],
   };
   const DEFAULTS = {
-    rack: 7, win: 'classic', target: 150, rounds: 10, turnTime: 0,
-    bag: 'normal', blanks: 2, bingo: 50, premiums: true, dict: 'strict', challenges: true,
+    rack: 7, target: 150, turnTime: 0,
+    blanks: 2, bingo: 50, premiums: true, dict: 'strict', challenges: true,
   };
   function normConfig(c, base) {
     const out = {};
@@ -187,16 +184,22 @@
     return out;
   }
   // Games from before rooms existed: 2 players, classic rules.
-  const LEGACY = normConfig({ dict: 'off' });
+  const LEGACY = { ...normConfig({ dict: 'off' }), win: 'classic' };
+  // Rooms are always a race to a score. Games started before that keep their own way to win.
+  const winMode = (cfg) => cfg.win || 'target';
   const moveOpts = (cfg) => ({ rack: cfg.rack, bingo: cfg.bingo, premiums: cfg.premiums });
-  const BAG_SCALE = { small: 0.7, normal: 1, large: 1.5 };
-  // How many of each letter go in the bag for the chosen size. There is no player limit:
-  // from the seventh player on, the bag grows in proportion so there is enough for everyone.
-  const BAG_PLAYERS = 6;
+  // Tiles needed for somebody to reach the target, measured with tools/simulate-bag.js. It grows a
+  // bit slower than the group, because with more players the fastest one gets there sooner.
+  // Without premium squares the same tiles score less, so it takes more of them.
+  function bagTiles(cfg, players) {
+    const n = Math.max(2, players);
+    return n * cfg.rack + cfg.target * (cfg.premiums ? 0.25 : 0.4) * n ** 0.85;
+  }
+  // How many of each letter go in the bag. The blanks option is the count for every 100 tiles.
   function bagCounts(cfg, players = 2) {
-    const f = (BAG_SCALE[cfg.bag] || 1) * Math.max(1, players / BAG_PLAYERS);
+    const f = bagTiles(cfg, players) / 100;
     const out = {};
-    for (const l in TILES) out[l] = l === '?' ? cfg.blanks : Math.max(1, Math.round(TILES[l][0] * f));
+    for (const l in TILES) out[l] = l === '?' && !cfg.blanks ? 0 : Math.max(1, Math.round((l === '?' ? cfg.blanks : TILES[l][0]) * f));
     return out;
   }
   const bagSize = (cfg, players) => Object.values(bagCounts(cfg, players)).reduce((s, n) => s + n, 0);
@@ -207,6 +210,6 @@
 
   return {
     CENTER, RACK, BINGO, LIMIT, TILES, VALUES, LETTERS, premium, key, cellAt, emptyBoard, isEmptyBoard, inLimit, bounds, fromGrid, evaluateMove,
-    REACTIONS, OPTIONS, DEFAULTS, LEGACY, normConfig, moveOpts, bagCounts, bagSize, readyNeeded, rejectNeeded,
+    REACTIONS, OPTIONS, DEFAULTS, LEGACY, normConfig, winMode, moveOpts, bagCounts, bagSize, readyNeeded, rejectNeeded,
   };
 });

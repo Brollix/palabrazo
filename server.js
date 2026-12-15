@@ -372,7 +372,7 @@ function advance(game, p) {
   game.turn = (p + 1) % n;
   if (game.turn === (game.firstTurn || 0)) game.round = (game.round || 1) + 1;
   const c = cfg(game);
-  if (c.win === 'rounds' && game.round > c.rounds) { game.round = c.rounds; finish(game, null, 'rounds'); return; }
+  if (G.winMode(c) === 'rounds' && game.round > c.rounds) { game.round = c.rounds; finish(game, null, 'rounds'); return; }
   if (game.scoreless >= scorelessLimit(game)) { finish(game, null, 'scoreless'); return; }
   setDeadline(game);
 }
@@ -415,7 +415,7 @@ function play(game, p, tiles) {
   game.lastMove = { player: p, words, cross, unknown, score: ev.score, snapshot: snap };
   const desc = main.length ? main.join(', ') + (cross.length ? ` (y cruzó ${cross.join(', ')})` : '') : words.join(', ');
   log(game, `${pl.name} jugó ${desc} por ${ev.score} puntos${ev.bingo ? ` (¡las ${c.rack} fichas! +${ev.bingoPts})` : ''}.`, moveMood(ev, unknown));
-  if (c.win === 'target' && pl.score >= c.target) {
+  if (G.winMode(c) === 'target' && pl.score >= c.target) {
     log(game, `${pl.name} llegó a ${c.target} puntos.`);
     finish(game, p, 'target');
   } else if (pl.rack.length === 0 && game.bag.length === 0) finish(game, p, 'out');
