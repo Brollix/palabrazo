@@ -202,9 +202,9 @@ main:has(#game:not([hidden])) { max-width: none; }
 
 /* words formed by the current move */
 .cell.mw .tile::after, .cell.xw .tile::after { content: ''; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; }
-.cell.mw .tile::after { box-shadow: inset 0 0 0 2px var(--accent); }
+.cell.mw .tile::after { box-shadow: inset 0 0 0 1px var(--accent); }
 .cell.xw .tile::after { box-shadow: inset 0 0 0 3px #c85a12; }
-.cell.mw.xw .tile::after { box-shadow: inset 0 0 0 2px var(--accent), inset 0 0 0 4px #c85a12; }
+.cell.mw.xw .tile::after { box-shadow: inset 0 0 0 1px var(--accent), inset 0 0 0 3px #c85a12; }
 .preview .w-main { color: var(--accent); }
 .preview .w-cross { color: #c0611a; }
 .words a.cross { background: #fbe3cf; }
