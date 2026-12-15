@@ -117,18 +117,20 @@ main:has(#game:not([hidden])) { max-width: none; }
 .cell.cursor { outline: 3px solid var(--accent); outline-offset: -3px; z-index: 1; }
 .cell.cursor::after { content: attr(data-arrow); position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: calc(var(--cell-size) * .6); font-weight: 700; color: var(--accent); background: rgba(255,255,255,.55); }
 
-/* tiles: square, same on board and rack */
-.tile { position: relative; aspect-ratio: 1; border-radius: 2px; background: linear-gradient(160deg, #fbecc8, var(--tile)); box-shadow: inset 0 -2px 0 var(--tile-edge); color: var(--tile-ink); display: flex; align-items: center; justify-content: center; font-family: Georgia, "Times New Roman", serif; font-weight: 700; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
-.cell .tile { width: 100%; height: 100%; font-size: calc(var(--cell-size) * .62); }
+/* one tile for the board, the rack and dragging: always square, and every part scales with its side (--s).
+   The letter is centered on the face, the area above the bottom edge */
+.tile { --edge: calc(var(--s) * .055); position: relative; flex: none; width: var(--s); height: var(--s); padding-bottom: var(--edge); font-size: calc(var(--s) * .64); line-height: 1; letter-spacing: 0; border-radius: calc(var(--s) * .06); background: linear-gradient(160deg, #fbecc8, var(--tile)); box-shadow: inset 0 calc(var(--edge) * -1) 0 var(--tile-edge); color: var(--tile-ink); display: flex; align-items: center; justify-content: center; font-family: Georgia, "Times New Roman", serif; font-weight: 700; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.cell .tile { --s: calc((var(--board) - 8px - (var(--n) - 1) * 2px) / var(--n)); }
+.tile .l { text-box: trim-both cap alphabetic; }
 .tile .v { position: absolute; right: 7%; bottom: 4%; font-family: system-ui, sans-serif; font-size: .38em; font-weight: 600; }
 .tile.blank .l { color: #7a4310; }
-.tile.pending { background: linear-gradient(160deg, #fff1c4, #ffd76e); box-shadow: inset 0 -2px 0 #d1a43c, 0 0 0 2px #fff8; cursor: grab; }
-.tile.last { box-shadow: inset 0 -2px 0 var(--tile-edge), inset 0 0 0 2px #b9500f; animation: pop .45s ease-out; }
+.tile.pending { background: linear-gradient(160deg, #fff1c4, #ffd76e); box-shadow: inset 0 calc(var(--edge) * -1) 0 #d1a43c, 0 0 0 2px #fff8; cursor: grab; }
+.tile.last { box-shadow: inset 0 calc(var(--edge) * -1) 0 var(--tile-edge), inset 0 0 0 2px #b9500f; animation: pop .45s ease-out; }
 /* a tile somebody else is placing, face down */
-.tile.down { background: repeating-linear-gradient(45deg, rgba(255,255,255,.16) 0 2px, transparent 2px 6px), linear-gradient(160deg, #b98a52, #8f6536); box-shadow: inset 0 -2px 0 #6d4a24, inset 0 0 0 2px rgba(255,240,210,.45); animation: pop .3s ease-out; }
+.tile.down { background: repeating-linear-gradient(45deg, rgba(255,255,255,.16) 0 2px, transparent 2px 6px), linear-gradient(160deg, #b98a52, #8f6536); box-shadow: inset 0 calc(var(--edge) * -1) 0 #6d4a24, inset 0 0 0 2px rgba(255,240,210,.45); animation: pop .3s ease-out; }
 @keyframes pop { 0% { transform: scale(.6); } 60% { transform: scale(1.12); } 100% { transform: scale(1); } }
 .tile.dragging { opacity: .3; }
-.tile.ghost { position: fixed; left: 0; top: 0; z-index: 40; pointer-events: none; transform: translate(-50%, -50%) scale(1.08); box-shadow: inset 0 -2px 0 var(--tile-edge), 0 10px 24px rgba(0,0,0,.35); }
+.tile.ghost { position: fixed; left: 0; top: 0; z-index: 40; pointer-events: none; transform: translate(-50%, -50%) scale(1.08); box-shadow: inset 0 calc(var(--edge) * -1) 0 var(--tile-edge), 0 10px 24px rgba(0,0,0,.35); }
 
 .boardbar { display: flex; align-items: center; gap: 8px; margin-top: 6px; min-height: 36px; }
 .preview { flex: 1; min-width: 0; font-size: 14.5px; color: var(--muted); }
@@ -138,12 +140,12 @@ main:has(#game:not([hidden])) { max-width: none; }
 .zbtn { width: 36px; height: 36px; border-radius: 8px; border: 1px solid var(--line); background: #fff; color: var(--frame); font-size: 19px; line-height: 1; cursor: pointer; touch-action: manipulation; }
 .zbtn:hover { border-color: #c8bea9; }
 
-.rack-wrap { background: #e9dfca; border-radius: 10px; padding: 8px; margin-bottom: 8px; transition: outline-color .2s; outline: 2px dashed transparent; outline-offset: 2px; }
+.rack-wrap { container-type: inline-size; background: #e9dfca; border-radius: 10px; padding: 8px; margin-bottom: 8px; transition: outline-color .2s; outline: 2px dashed transparent; outline-offset: 2px; }
 .rack-wrap.over { outline-color: var(--accent); }
-.rack { container-type: inline-size; display: flex; gap: 6px; justify-content: center; min-height: min(56px, calc((100vw - 60px) / 7)); }
-.rack .tile { flex: 0 0 auto; --w: min(56px, calc((100cqw - (var(--r, 7) - 1) * 6px) / var(--r, 7))); width: var(--w); font-size: calc(var(--w) * .6); cursor: grab; touch-action: none; transition: transform .08s; }
-.rack .tile.sel { transform: translateY(-6px); box-shadow: inset 0 -2px 0 var(--tile-edge), 0 0 0 3px var(--accent); }
-.rack .tile.exch { transform: translateY(-6px); box-shadow: inset 0 -2px 0 var(--tile-edge), 0 0 0 3px var(--warn); }
+.rack { --s: min(56px, calc((100cqw - (var(--r, 7) - 1) * 6px) / var(--r, 7))); display: flex; gap: 6px; justify-content: center; min-height: var(--s); }
+.rack .tile { cursor: grab; touch-action: none; transition: transform .08s; }
+.rack .tile.sel { transform: translateY(-6px); box-shadow: inset 0 calc(var(--edge) * -1) 0 var(--tile-edge), 0 0 0 3px var(--accent); }
+.rack .tile.exch { transform: translateY(-6px); box-shadow: inset 0 calc(var(--edge) * -1) 0 var(--tile-edge), 0 0 0 3px var(--warn); }
 .rack .empty { color: var(--muted); font-size: 14px; align-self: center; }
 
 .controls { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }

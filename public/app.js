@@ -1226,8 +1226,7 @@ function startDrag() {
   const tmp = document.createElement('div');
   tmp.innerHTML = tileHTML(p ? p.l : t.l, p ? p.b : false, 'ghost');
   ghost = tmp.firstChild;
-  ghost.style.width = ghost.style.height = size + 'px';
-  ghost.style.fontSize = size * 0.6 + 'px';
+  ghost.style.setProperty('--s', size + 'px');
   document.body.append(ghost);
   G.off = G.touch ? size * 0.8 : 0; // with a finger, the tile floats above it so it stays visible
   G.src.classList.add('dragging');
