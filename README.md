@@ -44,7 +44,7 @@ Open <http://localhost:8080>. Games are saved as JSON files in `./data`.
 | How to win | Most points when the tiles run out, first to a target score, or most points after a number of rounds |
 | Target score | 100, 150, 200, 250, 300 |
 | Rounds | 5, 8, 10, 15 |
-| Tiles per rack | 5, 7, 9 |
+| Tiles per rack | 5, 6, 7, 8, 9 |
 | Time per turn | No limit, 1, 2, 3 or 5 minutes |
 | Bag size | Small, normal, large |
 | Blanks | 0, 2, 4 |
