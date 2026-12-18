@@ -10,7 +10,7 @@ Create a room, share the link or its 4-character code, and play from any browser
 
 - **Endless board.** It grows as you play, with pan and zoom. The premium squares repeat in every direction.
 - **No player limit.** The bag is sized for the group and the target score, based on simulated games.
-- **Rooms.** The host picks the score to win, the rack size, the time per turn, the blanks (2 or 4 per player), the bonus for using every tile and how strict the dictionary is, and can add bots 🤖 that play on the server. The game starts when 75% of the connected people are ready. After a game everybody goes back to the same room, with the same code and the wins so far.
+- **Rooms.** The host picks the score to win, the rack size, the time per turn, the blanks (2 or 4 per player), the bonus for using every tile and how strict the dictionary is, and can add bots 🤖 that play on the server. Bots come in three levels by how many words they know: 3,000, 8,000 (about what an average adult uses) or 20,000. The game starts when 75% of the connected people are ready. After a game everybody goes back to the same room, with the same code and the wins so far.
 - **Late joiners welcome.** Anyone who arrives mid-game plays in the next turn, starting from 0 points. The host can close the room.
 - **See the others play.** The tiles somebody is placing show up face down on everyone else's board.
 - **Chat and reactions.** Messages and moves share one feed, and everything in it can get an emoji.

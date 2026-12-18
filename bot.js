@@ -2,10 +2,11 @@
 // letters that still lead to a word of the dictionary.
 const G = require('./public/game.js');
 
-// The dictionary sorted, to ask whether any word starts with a prefix. Built once per dictionary.
-let sortedFor = null, sorted = [];
+// The word list sorted, to ask whether any word starts with a prefix. Built once per list (one per level).
+const sortedOf = new WeakMap();
 function prefixes(words) {
-  if (sortedFor !== words) { sorted = [...words].sort(); sortedFor = words; }
+  if (!sortedOf.has(words)) sortedOf.set(words, [...words].sort());
+  const sorted = sortedOf.get(words);
   const seen = new Map();
   return (p) => {
     let v = seen.get(p);

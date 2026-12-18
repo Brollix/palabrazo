@@ -175,10 +175,14 @@
     bingo: [0, 25, 50],
     dict: ['strict', 'warn', 'off'],
     powers: [false, true],
+    bots: ['easy', 'normal', 'hard'],
   };
+  // How many words the bots of each level know (tools/build-levels.js). An adult uses some 6,000-10,000
+  // words and understands some 15,000-30,000.
+  const BOT_WORDS = { easy: 3000, normal: 8000, hard: 20000 };
   const DEFAULTS = {
     rack: 7, target: 150, turnTime: 0,
-    blanks: 2, bingo: 50, dict: 'strict', powers: false,
+    blanks: 2, bingo: 50, dict: 'strict', powers: false, bots: 'normal',
   };
   function normConfig(c, base) {
     const out = {};
@@ -244,6 +248,6 @@
   return {
     CENTER, RACK, BINGO, LIMIT, TILES, VALUES, LETTERS, premium, key, cellAt, emptyBoard, isEmptyBoard, inLimit, bounds, fromGrid, evaluateMove,
     POWERS, LEVELS, ROCK_ROUNDS, MAX_HELD, levelXP, levelFor, manaFor,
-    REACTIONS, OPTIONS, DEFAULTS, LEGACY, normConfig, winMode, moveOpts, canReject, bagCounts, bagSize, roundsFor, gameTime, readyNeeded, rejectNeeded,
+    REACTIONS, OPTIONS, DEFAULTS, BOT_WORDS, LEGACY, normConfig, winMode, moveOpts, canReject, bagCounts, bagSize, roundsFor, gameTime, readyNeeded, rejectNeeded,
   };
 });

@@ -418,8 +418,14 @@ const CFG_UI = [
   { k: 'blanks', label: 'Comodines', fmt: (v, c, n) => (v ? `${{ 2: 'Normal', 4: 'Muchos' }[v]} (${Game.bagCounts({ ...c, blanks: v }, n)['?']})` : 'Ninguno') },
   { k: 'bingo', label: 'Premio por usar todas las fichas', fmt: (v) => (v ? '+' + v : 'Sin premio') },
   { k: 'powers', label: 'Poderes', fmt: (v) => (v ? 'Con poderes' : 'Sin poderes'), hint: (c) => (c.powers ? 'Tus puntos te dan maná ✨ y experiencia: subís de nivel y comprás poderes y ataques. Las casillas ⚡ regalan uno sorpresa.' : '') },
+  { k: 'bots', label: 'Nivel de los bots', show: (g) => g.players.some((p) => p.bot), opts: { easy: 'Fácil', normal: 'Normal', hard: 'Difícil' }, hint: (c) => BOTS_TXT[c.bots] },
   { k: 'dict', label: 'Diccionario', opts: { strict: 'Estricto', warn: 'Solo avisa', off: 'Sin diccionario' }, hint: (c) => DICT_TXT[c.dict] },
 ];
+const BOTS_TXT = {
+  easy: 'Conocen unas <b>3.000</b> palabras: las de todos los días.',
+  normal: 'Conocen unas <b>8.000</b> palabras: las que usa una persona promedio.',
+  hard: 'Conocen unas <b>20.000</b> palabras: también las que una persona promedio entiende aunque no las use.',
+};
 const DICT_TXT = {
   strict: 'Solo se pueden jugar palabras que estén en el diccionario (conjugaciones incluidas).',
   warn: 'Marca las palabras que no encuentra, pero deja jugarlas. Los demás pueden rechazar la jugada.',
@@ -491,7 +497,7 @@ function renderLobby() {
   $('#cfgNote').innerHTML = open ? 'Vos elegís cómo se juega y los demás lo van viendo. Si cambiás algo, tienen que volver a ponerse listos.'
     : host ? 'Para cambiar algo, tocá <b>Ya no estoy listo</b>.'
     : `La configuración la elige <b>${esc(boss ? boss.name : '')}</b>.`;
-  const form = CFG_UI.map((u) => {
+  const form = CFG_UI.filter((u) => !u.show || u.show(g)).map((u) => {
     const chips = Game.OPTIONS[u.k].map((v) => {
       const label = u.opts ? u.opts[v] : u.fmt ? u.fmt(v, c, n) : String(v);
       return `<button class="chip${c[u.k] === v ? ' on' : ''}" data-k="${u.k}" data-v='${JSON.stringify(v)}' ${open ? '' : 'disabled'}>${esc(label)}</button>`;

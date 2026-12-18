@@ -25,6 +25,23 @@ if (!BUCKET) fs.watchFile(DICT_FILE, { interval: 5000 }, () => {
     if (next.size > 1000) { WORDS = next; console.log('dictionary reloaded:', next.size); }
   } catch (e) { console.error('could not reload the dictionary:', e.message); }
 });
+// The words the bots of each level know: the most used ones (tools/build-levels.js), read the first time
+// a bot of that level plays.
+const LEVELS_FILE = path.join(__dirname, 'dict', 'levels.txt.gz');
+const botWords = {};
+function wordsFor(level) {
+  if (!G.BOT_WORDS[level]) level = G.DEFAULTS.bots;
+  if (!botWords[level]) {
+    const upTo = G.BOT_WORDS[level], set = new Set();
+    let n = 0;
+    for (const w of zlib.gunzipSync(fs.readFileSync(LEVELS_FILE)).toString('utf8').split('\n')) {
+      if (w[0] === '#') { n = +w.slice(2); continue; }
+      if (n <= upTo && WORDS.has(w)) set.add(w);
+    }
+    botWords[level] = set;
+  }
+  return botWords[level];
+}
 const unknownWords = (list) => [...new Set(list)].filter((w) => !WORDS.has(w));
 
 // ---------------------------------------------------------------- storage
@@ -893,7 +910,7 @@ function botAct(game) {
   }
   const p = game.turn, pl = game.players[p], c = cfg(game);
   if (doubtful(game) && game.lastMove.player !== p) return challenge(game, p);
-  const move = Bot.chooseMove(Bot.findMoves(game.board, pl.rack, c, WORDS, c.powers ? rockKeys(game) : []));
+  const move = Bot.chooseMove(Bot.findMoves(game.board, pl.rack, c, wordsFor(c.bots), c.powers ? rockKeys(game) : []));
   if (move) return play(game, p, move.tiles);
   if (game.bag.length >= c.rack) return exchange(game, p, pl.rack.filter((l) => l !== '?').slice(0, c.rack));
   pass(game, p);

@@ -39,6 +39,36 @@ test('the bot does not play on rocks, and has no move without tiles that fit', (
   assert.equal(Bot.chooseMove([]), null);
 });
 
+// The words each level knows, as the server reads them.
+const zlib = require('zlib');
+const fs = require('fs');
+const level = {};
+{
+  let n = 0;
+  for (const w of zlib.gunzipSync(fs.readFileSync(require('path').join(__dirname, '..', 'dict', 'levels.txt.gz'))).toString('utf8').split('\n')) {
+    if (w[0] === '#') n = +w.slice(2);
+    else level[w] = n;
+  }
+}
+const knows = (lv) => new Set(Object.keys(level).filter((w) => level[w] <= G.BOT_WORDS[lv]));
+
+test('bots of each level know the most used words, and more of them the higher the level', () => {
+  const [easy, normal, hard] = ['easy', 'normal', 'hard'].map(knows);
+  assert.ok(easy.size < normal.size && normal.size < hard.size && hard.size < WORDS.size);
+  for (const w of hard) assert.ok(WORDS.has(w), w);
+  for (const w of ['CASA', 'PERRO', 'COMER', 'COMIMOS', 'JUGAS', 'AGUA']) assert.ok(easy.has(w), w);
+  for (const w of ['GRANUJA', 'CAPATAZ']) assert.ok(normal.has(w) && !easy.has(w), w);
+  for (const w of ['FEBLE', 'ZENIT']) assert.ok(!hard.has(w), w);
+});
+
+test('an easy bot only plays words it knows', () => {
+  const easy = knows('easy');
+  const board = boardWith('CASA', 0, -1);
+  const moves = Bot.findMoves(board, [...'EOLRTNS'], cfg, easy);
+  assert.ok(moves.length > 10);
+  for (const m of moves) assert.ok(m.words.every((w) => easy.has(w)), m.words.join());
+});
+
 test('a bot joins the room, the game starts with one person ready and the bot plays its turns', async () => {
   const srv = await startServer();
   try {

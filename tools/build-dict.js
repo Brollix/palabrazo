@@ -59,6 +59,10 @@ function expand(word, flags, rules, emit) {
   }
 }
 
+// tools/build-levels.js uses these too.
+module.exports = { names, dir, norm, parseAff, expand };
+if (require.main !== module) return;
+
 const words = new Set();
 const verbs = new Set(); // infinitives, already normalized
 const maybe = new Set(); // end in -ar/-er/-ir but have no conjugation in the .dic (irregular verbs, or nouns)
