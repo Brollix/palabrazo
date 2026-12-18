@@ -338,7 +338,7 @@ main:has(#game:not([hidden])) { max-width: none; }
 .locked { color: var(--warn); font-size: 14px; margin: 10px 0 0; }
 .past { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); font-size: 14.5px; }
 .past h3 { margin: 0 0 6px; font-size: 13px; text-transform: uppercase; letter-spacing: .5px; color: var(--muted); }
-.past ol { list-style: none; margin: 0; padding: 0; max-height: 9.5em; overflow-y: auto; }
+.past ol { list-style: none; margin: 0; padding: 0; max-height: 17em; overflow-y: auto; }
 .past li { display: flex; gap: 10px; align-items: baseline; padding: 4px 0; border-bottom: 1px dashed var(--line); }
 .past li:last-child { border-bottom: 0; }
 .past .pno { flex: none; min-width: 1.6em; color: var(--muted); font-size: 13px; }
@@ -369,9 +369,9 @@ main:has(#game:not([hidden])) { max-width: none; }
   .l-main .card { flex: none; }
   .l-main .card:last-child { flex: 0 1 auto; min-height: 0; display: flex; flex-direction: column; }
   .l-main .card:last-child > * { flex: none; }
-  .l-main .card:last-child .lplayers { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
-  .l-main .card:last-child .past { flex: 0 100 auto; min-height: 4.3em; display: flex; flex-direction: column; }
-  .l-main .card:last-child .past ol { min-height: 0; }
+  /* players first, then the past games: one scroll for both, however many there are */
+  .l-main .card:last-child > .lscroll { flex: 0 1 auto; min-height: 0; overflow-y: auto; }
+  .l-main .card:last-child .past ol { max-height: none; overflow: visible; }
   .l-cfg { grid-area: cfg; min-height: 0; }
   .l-cfg .card { max-height: 100%; margin: 0; overflow-y: auto; }
   #chatLobby { grid-area: chat; min-height: 0; }
