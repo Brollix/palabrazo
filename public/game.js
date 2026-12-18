@@ -31,6 +31,7 @@
       DP: [[1, 1], [4, 4], [2, 6], [7, 7]],
       TL: [[1, 5], [5, 5], [3, 7]],
       DL: [[0, 0], [2, 2], [3, 4], [6, 6], [0, 7], [5, 0]],
+      PW: [[3, 3], [1, 7]], // ⚡: only exists in rooms with powers
     };
     for (const type in defs) {
       for (const [r, c] of defs[type]) {
@@ -42,7 +43,11 @@
     return g;
   })();
   const mod = (n, m) => ((n % m) + m) % m;
-  const premium = (r, c) => TILE15[mod(r + 7, PERIOD)][mod(c + 7, PERIOD)];
+  // powers: true shows the ⚡ squares, which are plain squares otherwise.
+  const premium = (r, c, powers) => {
+    const t = TILE15[mod(r + 7, PERIOD)][mod(c + 7, PERIOD)];
+    return t === 'PW' && !powers ? '' : t;
+  };
   const key = (r, c) => r + ',' + c;
   const cellAt = (board, r, c) => board[key(r, c)] || null;
   const emptyBoard = () => ({});
@@ -69,6 +74,7 @@
 
   // placements: [{r, c, l, b}]  (b = played with a blank)
   // opts: { rack, bingo } taken from the room options. premiums: false scores plain letters (tests).
+  // rocks: keys of the squares nobody can play on for now.
   function evaluateMove(board, placements, opts) {
     const o = opts || {};
     const rackSize = o.rack || RACK, bingoPts = o.bingo == null ? BINGO : o.bingo, usePrem = o.premiums !== false;
@@ -80,6 +86,7 @@
       if (!Number.isInteger(t.r) || !Number.isInteger(t.c) || !inLimit(t.r, t.c)) return fail('Casilla fuera del tablero.');
       if (!LETTERS.includes(t.l)) return fail('Letra inválida.');
       if (cellAt(board, t.r, t.c)) return fail('Esa casilla ya está ocupada.');
+      if (o.rocks && o.rocks.includes(key(t.r, t.c))) return fail('Ahí hay una piedra: no se puede jugar hasta que se vaya.');
       const k = key(t.r, t.c);
       if (at.has(k)) return fail('Hay dos fichas en la misma casilla.');
       at.set(k, t);
@@ -167,10 +174,11 @@
     blanks: [0, 2, 4],
     bingo: [0, 25, 50],
     dict: ['strict', 'warn', 'off'],
+    powers: [false, true],
   };
   const DEFAULTS = {
     rack: 7, target: 150, turnTime: 0,
-    blanks: 2, bingo: 50, dict: 'strict',
+    blanks: 2, bingo: 50, dict: 'strict', powers: false,
   };
   function normConfig(c, base) {
     const out = {};
@@ -212,8 +220,29 @@
   // Votes needed to reject a move: 2/3 of the other players (n = all players, author included).
   const rejectNeeded = (n) => Math.ceil(((n - 1) * 2) / 3);
 
+  // ---- powers (rooms with the option on)
+  // Every point scored is 1 XP and half a maná. XP only grows and sets the level; maná is spent in the shop.
+  // Prices, levels and ⚡ squares measured with tools/simulate-powers.js.
+  // target: what the power is aimed at. 'player': a rival; 'cell': an empty square; 'tile': a tile of your rack.
+  const POWERS = {
+    pick: { name: 'Elegir fichas', icon: '🎴', level: 1, cost: 8, target: 'self', text: 'Ves 3 fichas de la bolsa y cambiás una de tu atril por la que quieras.' },
+    steal: { name: 'Robar ficha', icon: '🫳', level: 1, cost: 12, target: 'player', text: 'Le sacás una ficha al azar a un rival y le das una tuya a elección.' },
+    blank: { name: 'Comodín al toque', icon: '🃏', level: 2, cost: 12, target: 'tile', text: 'Una ficha de tu atril se vuelve comodín.' },
+    rock: { name: 'Bloqueo', icon: '🪨', level: 2, cost: 12, target: 'cell', text: 'Ponés una piedra en una casilla vacía: nadie juega ahí por 3 rondas.' },
+    tax: { name: 'Impuesto', icon: '💸', level: 2, cost: 18, target: 'player', text: 'La próxima palabra de un rival vale la mitad.' },
+    double: { name: '×2 a tu palabra', icon: '💥', level: 3, cost: 18, target: 'self', text: 'La palabra que juegues en este turno vale el doble.' },
+    freeze: { name: 'Congelar', icon: '❄️', level: 3, cost: 25, target: 'player', text: 'Un rival pierde su próximo turno.' },
+  };
+  // XP needed for level 2 and 3, as a share of the room's target, so every game length gets to use them.
+  const LEVELS = [0.2, 0.5];
+  const levelXP = (target) => [0, ...LEVELS.map((f) => Math.round((target || DEFAULTS.target) * f))];
+  const levelFor = (xp, target) => levelXP(target).filter((x) => (xp || 0) >= x).length;
+  const ROCK_ROUNDS = 3, MAX_HELD = 2;
+  const manaFor = (points) => Math.max(0, Math.floor(points / 2));
+
   return {
     CENTER, RACK, BINGO, LIMIT, TILES, VALUES, LETTERS, premium, key, cellAt, emptyBoard, isEmptyBoard, inLimit, bounds, fromGrid, evaluateMove,
+    POWERS, LEVELS, ROCK_ROUNDS, MAX_HELD, levelXP, levelFor, manaFor,
     REACTIONS, OPTIONS, DEFAULTS, LEGACY, normConfig, winMode, moveOpts, canReject, bagCounts, bagSize, roundsFor, gameTime, readyNeeded, rejectNeeded,
   };
 });

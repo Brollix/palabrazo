@@ -244,7 +244,8 @@ function startGame(game) {
   game.gameNo = (game.gameNo || 0) + 1;
   game.bag = newBag(c, game.players.length);
   game.bagTotal = game.bag.length;
-  game.players.forEach((pl, i) => { pl.rack = []; pl.score = 0; draw(game, i); });
+  game.players.forEach((pl, i) => { pl.rack = []; pl.score = 0; if (c.powers) Object.assign(pl, freshPowers()); draw(game, i); });
+  if (c.powers) Object.assign(game, { rocks: [], powerUsed: false });
   game.status = 'playing';
   game.turn = game.firstTurn = crypto.randomInt(game.players.length);
   game.round = 1;
@@ -266,7 +267,7 @@ function joinRunning(game, pl, back) {
   const c = cfg(game), n = game.players.length;
   const at = game.status === 'playing' ? game.turn + 1 : n;
   const extra = newBag(c, n).slice(0, Math.max(c.rack, G.bagSize(c, n + 1) - G.bagSize(c, n)));
-  Object.assign(pl, { rack: extra.splice(0, c.rack), score: 0, ready: false });
+  Object.assign(pl, { rack: extra.splice(0, c.rack), score: 0, ready: false }, c.powers ? freshPowers() : {});
   const shift = (i) => (i >= at ? i + 1 : i);
   // The state saved to undo the last move needs the new player too.
   const lm = game.lastMove;
@@ -303,7 +304,7 @@ function reopen(game, p) {
   game.players.forEach((pl) => Object.assign(pl, { rack: [], score: 0, ready: false }));
   Object.assign(game, {
     status: 'lobby', bag: [], bagTotal: 0, board: G.emptyBoard(), lastMove: null, lastPlaced: [], scoreless: 0, round: 1,
-    deadline: null, winner: null, winners: null, endReason: null, host: game.host || 0,
+    deadline: null, winner: null, winners: null, endReason: null, host: game.host || 0, rocks: [], powerUsed: false,
   });
   log(game, `${game.players[p].name} volvió a abrir la sala. Pónganse listos para la próxima.`);
 }
@@ -351,8 +352,8 @@ function setDeadline(game) {
 }
 
 function snapshot(game) {
-  const { players, bag, board, turn, round, scoreless, status, lastPlaced, winner, winners, endReason } = game;
-  return JSON.parse(JSON.stringify({ players, bag, board, turn, round, scoreless, status, lastPlaced, winner, winners: winners || null, endReason: endReason || null }));
+  const { players, bag, board, turn, round, scoreless, status, lastPlaced, winner, winners, endReason, rocks } = game;
+  return JSON.parse(JSON.stringify({ players, bag, board, turn, round, scoreless, status, lastPlaced, winner, winners: winners || null, endReason: endReason || null, rocks }));
 }
 
 function decideWinner(game) {
@@ -386,14 +387,146 @@ function finish(game, out, reason) {
 
 const scorelessLimit = (game) => 3 * game.players.length;
 // Moves on to the next player, counts rounds and ends the game when they run out.
+// A frozen player loses the turn and it goes on to the one after.
 function advance(game, p) {
+  endTurn(game, p);
   const n = game.players.length;
-  game.turn = (p + 1) % n;
-  if (game.turn === (game.firstTurn || 0)) game.round = (game.round || 1) + 1;
   const c = cfg(game);
-  if (G.winMode(c) === 'rounds' && game.round > c.rounds) { game.round = c.rounds; finish(game, null, 'rounds'); return; }
+  for (let k = 0; k < n; k++) {
+    game.turn = (p + 1) % n;
+    if (game.turn === (game.firstTurn || 0)) game.round = (game.round || 1) + 1;
+    if (G.winMode(c) === 'rounds' && game.round > c.rounds) { game.round = c.rounds; finish(game, null, 'rounds'); return; }
+    if (c.powers) ageEffects(game);
+    const next = game.players[game.turn];
+    if (!(c.powers && next.fx && next.fx.frozen)) break;
+    next.fx.frozen = false;
+    log(game, `❄️ ${next.name} está congelado: pierde este turno.`);
+    p = game.turn;
+  }
   if (game.scoreless >= scorelessLimit(game)) { finish(game, null, 'scoreless'); return; }
   setDeadline(game);
+}
+
+// ---------------------------------------------------------------- powers
+// Rooms with the "Poderes" option. The points you score charge maná and XP, and the level opens the shop.
+const freshPowers = () => ({ mana: 0, xp: 0, held: [], fx: {}, offer: null });
+const rockKeys = (game) => (game.rocks || []).map((x) => G.key(x.r, x.c));
+// Rocks and breathers count down one turn at a time.
+function ageEffects(game) {
+  game.rocks = (game.rocks || []).filter((x) => --x.left > 0);
+  for (const pl of game.players) if (pl.fx && pl.fx.safe) pl.fx.safe--;
+}
+// What lasts only while it is your turn: the ×2, the tiles you took out to choose from, the one power per turn.
+function endTurn(game, p) {
+  if (!cfg(game).powers) return;
+  game.powerUsed = false;
+  const pl = game.players[p];
+  if (!pl || !pl.fx) return;
+  if (pl.offer) { game.bag.push(...pl.offer); shuffle(game.bag); pl.offer = null; }
+  pl.fx.double = false;
+}
+// A rival who was attacked gets a breather: nobody attacks them again until a whole round has gone by,
+// so not even the same attacker on their next turn.
+function rival(game, p, t) {
+  const target = game.players[t];
+  if (!Number.isInteger(t) || !target || t === p) fail('Elegí a qué rival.');
+  if (target.fx.safe) fail(`${target.name} está en su respiro: recibió un ataque hace menos de una ronda.`);
+  return target;
+}
+function rackIndex(pl, l) {
+  const i = pl.rack.indexOf(String(l));
+  if (i < 0) fail('Elegí una ficha de tu atril.');
+  return i;
+}
+function usePower(game, p, body) {
+  if (!cfg(game).powers) fail('Esta sala juega sin poderes.');
+  const id = String(body.id || '');
+  const pw = G.POWERS[id];
+  if (!pw) fail('Ese poder no existe.');
+  if (game.powerUsed) fail('Ya usaste un poder en este turno.');
+  const pl = game.players[p];
+  if (pl.offer) fail('Primero elegí una de las fichas que sacaste.');
+  const held = !!body.held;
+  if (held && !pl.held.includes(id)) fail('No tenés ese poder guardado.');
+  if (!held && G.levelFor(pl.xp, cfg(game).target) < pw.level) fail(`${pw.name} se desbloquea en el nivel ${pw.level}.`);
+  if (!held && pl.mana < pw.cost) fail(`Te falta maná: ${pw.name} cuesta ${pw.cost}.`);
+  const me = pl.name;
+  let target = null;
+  if (id === 'pick') {
+    if (!game.bag.length) fail('La bolsa está vacía.');
+    pl.offer = game.bag.splice(-3);
+    log(game, `${pw.icon} ${me} saca fichas de la bolsa para elegir.`);
+  } else if (id === 'steal') {
+    target = rival(game, p, Number(body.target));
+    if (!target.rack.length) fail(`${target.name} no tiene fichas.`);
+    const give = rackIndex(pl, body.give);
+    const [got] = target.rack.splice(crypto.randomInt(target.rack.length), 1);
+    target.rack.push(pl.rack[give]);
+    pl.rack[give] = got;
+    log(game, `${pw.icon} ${me} le robó una ficha a ${target.name} y le dejó otra a cambio.`);
+  } else if (id === 'blank') {
+    if (body.tile === '?') fail('Esa ya es un comodín.');
+    const i = rackIndex(pl, body.tile);
+    game.bag.push(pl.rack[i]);
+    shuffle(game.bag);
+    pl.rack[i] = '?';
+    log(game, `${pw.icon} ${me} convirtió una ficha en comodín.`);
+  } else if (id === 'rock') {
+    const [r, c] = Array.isArray(body.cell) ? body.cell.map(Number) : [];
+    if (!Number.isInteger(r) || !Number.isInteger(c) || !G.inLimit(r, c)) fail('Elegí una casilla del tablero.');
+    if (G.cellAt(game.board, r, c) || rockKeys(game).includes(G.key(r, c))) fail('Esa casilla no está libre.');
+    if (G.isEmptyBoard(game.board) && r === G.CENTER && c === G.CENTER) fail('La estrella del centro no se puede tapar.');
+    game.rocks.push({ r, c, left: G.ROCK_ROUNDS * game.players.length });
+    log(game, `${pw.icon} ${me} puso una piedra en el tablero: nadie juega ahí por ${G.ROCK_ROUNDS} rondas.`);
+  } else if (id === 'tax') {
+    target = rival(game, p, Number(body.target));
+    target.fx.tax = true;
+    log(game, `${pw.icon} ${me} le cobró impuesto a ${target.name}: su próxima palabra vale la mitad.`);
+  } else if (id === 'double') {
+    pl.fx.double = true;
+    log(game, `${pw.icon} ${me} activó ×2: la palabra de este turno vale el doble.`);
+  } else if (id === 'freeze') {
+    target = rival(game, p, Number(body.target));
+    target.fx.frozen = true;
+    log(game, `${pw.icon} ${me} congeló a ${target.name}: pierde su próximo turno.`);
+  }
+  if (held) pl.held.splice(pl.held.indexOf(id), 1);
+  else pl.mana -= pw.cost;
+  game.powerUsed = true;
+  if (target) target.fx.safe = game.players.length + 1;
+  // the game changed after the last move, so it can no longer be undone
+  if (game.lastMove) game.lastMove.upheld = true;
+}
+// After "Elegir fichas": take one of the tiles in exchange for one of yours, or none. The rest go back to the bag.
+function pickOffer(game, p, body) {
+  const pl = game.players[p];
+  if (!pl.offer) fail('No sacaste fichas para elegir.');
+  const i = Number(body.take);
+  if (Number.isInteger(i) && i >= 0 && i < pl.offer.length) {
+    const j = rackIndex(pl, body.give);
+    [pl.rack[j], pl.offer[i]] = [pl.offer[i], pl.rack[j]];
+  }
+  game.bag.push(...pl.offer);
+  shuffle(game.bag);
+  pl.offer = null;
+}
+// What a move gives: XP and maná for the points, and a surprise power for each ⚡ square covered.
+function gainPowers(game, p, pts, placed) {
+  const pl = game.players[p];
+  const before = G.levelFor(pl.xp, cfg(game).target);
+  pl.xp += Math.max(0, pts);
+  pl.mana += G.manaFor(pts);
+  const lv = G.levelFor(pl.xp, cfg(game).target);
+  if (lv > before) {
+    const open = Object.values(G.POWERS).filter((x) => x.level > before && x.level <= lv).map((x) => x.name);
+    log(game, `⬆️ ${pl.name} subió a nivel ${lv}: ya puede comprar ${names(open)}.`);
+  }
+  for (const t of placed) {
+    if (G.premium(t.r, t.c, true) !== 'PW') continue;
+    if (pl.held.length >= G.MAX_HELD) { log(game, `⚡ ${pl.name} pisó un rayo, pero ya tiene ${G.MAX_HELD} poderes guardados.`); continue; }
+    pl.held.push(pick(Object.keys(G.POWERS)));
+    log(game, `⚡ ${pl.name} pisó un rayo y se ganó un poder sorpresa.`);
+  }
 }
 
 const BIG_MOVE = 25;
@@ -416,7 +549,7 @@ function play(game, p, tiles) {
     if (i < 0) fail(`No tenés la ficha ${need === '?' ? 'comodín' : need}.`);
     rack.splice(i, 1);
   }
-  const ev = G.evaluateMove(game.board, placed, G.moveOpts(c));
+  const ev = G.evaluateMove(game.board, placed, { ...G.moveOpts(c), rocks: c.powers ? rockKeys(game) : null });
   if (!ev.ok) fail(ev.error);
   const unknown = c.dict === 'strict' || c.dict === 'warn' ? unknownWords(ev.words.map((w) => w.word)) : [];
   if (c.dict === 'strict' && unknown.length) fail(`${names(unknown)} no está${unknown.length > 1 ? 'n' : ''} en el diccionario. Probá otra jugada.`);
@@ -424,16 +557,22 @@ function play(game, p, tiles) {
   const snap = snapshot(game);
   for (const t of placed) game.board[G.key(t.r, t.c)] = { l: t.l, b: t.b };
   pl.rack = rack;
-  pl.score += ev.score;
+  // ×2 and Impuesto change the points of this move; both together leave them as they were
+  let pts = ev.score;
+  const notes = [];
+  if (c.powers && pl.fx.double) { pts *= 2; pl.fx.double = false; notes.push('💥 ×2'); }
+  if (c.powers && pl.fx.tax) { pts = Math.floor(pts / 2); pl.fx.tax = false; notes.push('💸 con impuesto'); }
+  pl.score += pts;
   game.scoreless = 0;
   draw(game, p);
   game.lastPlaced = placed.map((t) => [t.r, t.c]);
   const words = ev.words.map((w) => w.word);
   const cross = ev.words.filter((w) => !w.main).map((w) => w.word);
   const main = ev.words.filter((w) => w.main).map((w) => w.word);
-  game.lastMove = { player: p, words, cross, unknown, score: ev.score, snapshot: snap };
+  game.lastMove = { player: p, words, cross, unknown, score: pts, snapshot: snap };
   const desc = main.length ? main.join(', ') + (cross.length ? ` (y cruzó ${cross.join(', ')})` : '') : words.join(', ');
-  log(game, `${pl.name} jugó ${desc} por ${ev.score} puntos${ev.bingo ? ` (¡las ${c.rack} fichas! +${ev.bingoPts})` : ''}.`, moveMood(ev, unknown));
+  log(game, `${pl.name} jugó ${desc} por ${pts} puntos${ev.bingo ? ` (¡las ${c.rack} fichas! +${ev.bingoPts})` : ''}${notes.length ? ` (${notes.join(', ')})` : ''}.`, moveMood({ ...ev, score: pts }, unknown));
+  if (c.powers) gainPowers(game, p, pts, placed);
   if (G.winMode(c) === 'target' && pl.score >= c.target) {
     log(game, `${pl.name} llegó a ${c.target} puntos.`);
     finish(game, p, 'target');
@@ -674,7 +813,14 @@ function view(game, p, token) {
     config: c, legacy: !game.config, host: game.host || 0, configRev: game.configRev || 0,
     bag: game.bag.length, bagTotal: game.bagTotal || 100, round: game.round || 1,
     deadlineIn: clockIn(game),
-    players: game.players.map((pl) => ({ name: pl.name, score: pl.score, tiles: pl.rack.length, ready: !!pl.ready, wins: pl.wins || 0 })),
+    players: game.players.map((pl) => ({
+      name: pl.name, score: pl.score, tiles: pl.rack.length, ready: !!pl.ready, wins: pl.wins || 0,
+      // with powers: level, maná and effects are public; which powers somebody keeps is not, only how many
+      ...(c.powers && pl.fx && game.status !== 'lobby' ? { lv: G.levelFor(pl.xp, cfg(game).target), mana: pl.mana, held: pl.held.length, fx: pl.fx } : {}),
+    })),
+    powers: c.powers && p >= 0 && game.status !== 'lobby' && game.players[p].fx
+      ? { xp: game.players[p].xp, held: game.players[p].held, offer: game.players[p].offer, used: !!game.powerUsed, rocks: (game.rocks || []).map((x) => [x.r, x.c, x.left]) }
+      : c.powers && game.status !== 'lobby' ? { rocks: (game.rocks || []).map((x) => [x.r, x.c, x.left]) } : null,
     online: game.players.map(isOnline), live: viewLive(game), liveKey: liveKey(game, token), away: !!token && game.away.some((pl) => pl.token === token),
     gameNo: game.gameNo || 0, locked: !!game.locked, results: p >= 0 ? pastGames(game) : [],
     rack: p >= 0 ? game.players[p].rack : [],
@@ -824,6 +970,8 @@ async function handleApi(req, res, url) {
         if (isOnline(game.players[game.turn])) fail('Sigue conectado: hay que esperar que juegue.');
         pass(game, game.turn, 'away');
       } else if (action === 'play') play(game, p, body.tiles);
+      else if (action === 'power') usePower(game, p, body);
+      else if (action === 'pick') pickOffer(game, p, body);
       else if (action === 'exchange') exchange(game, p, body.letters);
       else if (action === 'pass') pass(game, p);
       else if (action === 'vote' || (action === 'challenge' && game.vote)) castVote(game, p, !!body.reject);

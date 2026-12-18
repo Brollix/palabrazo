@@ -15,6 +15,8 @@
   --dp-ink: #7d4227;
   --tl-ink: #173f57;
   --dl-ink: #35606f;
+  --pw: #ddd0ec;
+  --pw-ink: #4d3a6e;
   --tile: #f6e0b2;
   --tile-edge: #c9a466;
   --tile-ink: #3b2a1a;
@@ -112,6 +114,9 @@ main:has(#game:not([hidden])) { max-width: none; }
 .cell.p-DP { background: var(--dp); color: var(--dp-ink); }
 .cell.p-TL { background: var(--tl); color: var(--tl-ink); }
 .cell.p-DL { background: var(--dl); color: var(--dl-ink); }
+.cell.p-PW { background: var(--pw); color: var(--pw-ink); font-size: calc(var(--cell-size) * .45); }
+.cell .rock { width: 100%; height: 100%; display: grid; place-items: center; border-radius: 4px; background: #cfc8bb; font-size: calc(var(--cell-size) * .62); line-height: 1; }
+.cell.aim { outline: 2px dashed var(--pw-ink); outline-offset: -3px; }
 .cell.center { font-size: calc(var(--cell-size) * .6); color: rgba(60,25,10,.7); }
 .cell.drop { outline: 3px solid var(--frame); outline-offset: -3px; }
 .cell.cursor { outline: 3px solid var(--accent); outline-offset: -3px; z-index: 1; }
@@ -183,7 +188,7 @@ main:has(#game:not([hidden])) { max-width: none; }
 .rule-grid { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 16px 28px; }
 .rule-grid li > b:first-child { display: block; color: var(--frame); font-size: 15.5px; }
 .sq { font: 700 11.5px/1 system-ui, sans-serif; padding: 2px 5px; border-radius: 4px; white-space: nowrap; }
-.sq.dl { background: var(--dl); color: var(--dl-ink); } .sq.tl { background: var(--tl); color: var(--tl-ink); } .sq.dp { background: var(--dp); color: var(--dp-ink); } .sq.tp { background: var(--tp); color: var(--tp-ink); }
+.sq.dl { background: var(--dl); color: var(--dl-ink); } .sq.tl { background: var(--tl); color: var(--tl-ink); } .sq.dp { background: var(--dp); color: var(--dp-ink); } .sq.tp { background: var(--tp); color: var(--tp-ink); } .sq.pw { background: var(--pw); color: var(--pw-ink); }
 #goalBody ul { margin: 0; padding-left: 18px; }
 #goalBody li { margin-bottom: 10px; }
 @media (max-width: 599px) {
@@ -471,3 +476,31 @@ main:has(#game:not([hidden])) { max-width: none; }
 :root:not(.in-room) .top { height: var(--top); min-height: 0; padding: 0; }
 .top .net { position: fixed; top: 8px; left: 50%; transform: translateX(-50%); z-index: 60; }
 .top .net:not(:empty) { background: var(--card); border: 1px solid var(--line); border-radius: 999px; padding: 3px 12px; }
+
+/* Poderes */
+.player .pinfo { display: flex; flex-direction: column; min-width: 0; }
+.player .pstat { font-size: 12px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.player.active.me .pstat { color: rgba(255,255,255,.85); }
+.controls [data-act=powers], .controls [data-act=offer] { flex-basis: 100%; }
+.controls .pw-btn { color: var(--pw-ink); border-color: var(--pw); background: #f6f1fb; }
+.powers { max-height: 62vh; overflow: auto; margin-bottom: 12px; text-align: left; }
+.powers .pw-head { display: flex; justify-content: space-between; gap: 10px; flex-wrap: wrap; font-size: 14px; }
+.powers .pw-mana { color: var(--pw-ink); }
+.powers .meter { margin: 6px 0 0; }
+.powers .pw-note { font-size: 13px; color: var(--muted); margin: 8px 0; }
+.powers h3 { font-size: 12px; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); margin: 12px 0 6px; }
+.powers .pw { display: flex; align-items: center; gap: 10px; width: 100%; padding: 8px 10px; margin-bottom: 6px; border: 1px solid var(--line); border-radius: 9px; background: #fff; color: var(--ink); text-align: left; cursor: pointer; font: inherit; }
+.powers .pw:not(:disabled):hover { border-color: var(--pw-ink); }
+.powers .pw:disabled { cursor: default; opacity: .55; }
+.powers .pw.locked { background: var(--cell); }
+.powers .pw-ico { font-size: 22px; }
+.powers .pw-txt { flex: 1; min-width: 0; }
+.powers .pw-txt small { display: block; color: var(--muted); font-size: 13px; line-height: 1.3; }
+.powers .pw-tag { font-weight: 700; white-space: nowrap; font-size: 14px; color: var(--pw-ink); }
+.pick-rivals { display: grid; gap: 6px; margin-bottom: 12px; }
+.pick-rivals .btn { justify-content: space-between; }
+.pick-rivals small { color: var(--muted); }
+.pick-tiles button:disabled { opacity: .4; cursor: default; }
+.pick-tiles small { font: 600 10px system-ui, sans-serif; }
+.powers .meter { display: block; height: 6px; border-radius: 3px; background: #eadfc8; overflow: hidden; }
+.powers .meter i { display: block; height: 100%; background: var(--pw-ink); }

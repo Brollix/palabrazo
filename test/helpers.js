@@ -18,17 +18,26 @@ const freePort = () => new Promise((resolve, reject) => {
 });
 
 async function startServer(env = {}) {
-  const port = await freePort();
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'palabrazo-'));
-  const child = spawn(process.execPath, ['server.js'], {
-    cwd: ROOT,
-    env: { ...process.env, GCS_BUCKET: '', ...env, PORT: String(port), DATA_DIR: dataDir },
-    stdio: ['ignore', 'pipe', 'inherit'],
-  });
-  await new Promise((resolve, reject) => {
-    child.stdout.once('data', resolve);
-    child.once('exit', (code) => reject(new Error('server exited with code ' + code)));
-  });
+  let port, child;
+  async function launch() {
+    port = await freePort();
+    child = spawn(process.execPath, ['server.js'], {
+      cwd: ROOT,
+      env: { ...process.env, GCS_BUCKET: '', ...env, PORT: String(port), DATA_DIR: dataDir },
+      stdio: ['ignore', 'pipe', 'inherit'],
+    });
+    await new Promise((resolve, reject) => {
+      child.stdout.once('data', resolve);
+      child.once('exit', (code) => reject(new Error('server exited with code ' + code)));
+    });
+  }
+  await launch();
+  const halt = async () => {
+    const gone = new Promise((resolve) => child.once('exit', resolve));
+    child.kill();
+    await gone;
+  };
 
   async function call(url, token, body) {
     const r = await fetch(`http://localhost:${port}/api${url}`, {
@@ -61,14 +70,24 @@ async function startServer(env = {}) {
     throw new Error('the game did not start');
   }
 
+  // Changes a saved game while the server is down, to set up a situation without playing up to it.
+  // The rooms already made keep working: they call whatever port the server is on.
+  async function edit(id, change) {
+    await new Promise((ok) => setTimeout(ok, 300)); // the last save reaches the disk
+    await halt();
+    const file = path.join(dataDir, id + '.json');
+    const g = JSON.parse(fs.readFileSync(file, 'utf8'));
+    change(g);
+    fs.writeFileSync(file, JSON.stringify(g));
+    await launch();
+  }
+
   async function stop() {
-    const gone = new Promise((resolve) => child.once('exit', resolve));
-    child.kill();
-    await gone;
+    await halt();
     fs.rmSync(dataDir, { recursive: true, force: true });
   }
 
-  return { call, lobby, game, stop };
+  return { call, lobby, game, edit, stop };
 }
 
 // Opens the game with a two-letter word that is (or is not) in the dictionary,
