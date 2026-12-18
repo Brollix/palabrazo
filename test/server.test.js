@@ -26,6 +26,9 @@ test('only the host configures and kicks, and changing the options clears the re
   assert.equal(g.config.rack, 9);
   assert.equal(g.config.target, 300);
   assert.ok(g.players.every((p) => !p.ready));
+  // turns last 45 s, 1 min or 2 min: 30 s is no longer an option
+  assert.equal((await room.act(0, 'config', { config: { turnTime: 120 } })).config.turnTime, 120);
+  assert.equal((await room.act(0, 'config', { config: { turnTime: 30 } })).config.turnTime, 120, 'an option that does not exist is ignored');
   // options and mark can come together
   await room.act(1, 'ready', { ready: true });
   g = await room.act(0, 'ready', { ready: true, config: { rack: 5 } });
@@ -279,13 +282,20 @@ test('after a game everybody goes back to the same room, with their wins', async
   assert.equal(g.players.length, 3);
   assert.equal(g.players.some((p) => p.ready), false);
   assert.deepEqual(g.players.map((p) => p.wins), [0, 1, 2].map((i) => (end.winners.includes(i) ? 1 : 0)));
-  assert.equal(g.lastResult.ranking.length, 3);
+  assert.equal(g.results.length, 1);
+  assert.equal(g.results[0].no, 1);
+  assert.deepEqual(g.results[0].ranking.map((p) => p.score), end.players.map((p) => p.score).sort((a, b) => b - a));
+  assert.deepEqual(g.results[0].ranking.filter((p) => p.win).map((p) => p.name).sort(), end.winners.map((i) => 'P' + i).sort());
+  assert.deepEqual((await srv.call(`/games/${room.id}`, null)).results, [], 'only the people in the room see them');
   assert.equal((await room.act(2, 'lobby')).http, 400);
   for (let i = 0; i < 3; i++) await room.act(i, 'ready', { ready: true });
   const second = await room.get(0);
   assert.equal(second.status, 'playing');
   assert.equal(second.gameNo, 2);
   assert.ok(second.players.every((p) => p.score === 0 && p.tiles === 9));
+  await playOut(room);
+  const third = await room.act(0, 'lobby');
+  assert.deepEqual(third.results.map((r) => r.no), [1, 2], 'every game of the room, oldest first');
 });
 
 test('late joiners play in the next turn, from 0, wherever the turn is', async () => {

@@ -400,11 +400,14 @@ function renderLobby() {
   $('#roomLink').value = roomLink();
   $('#shareRoom').hidden = !canShare();
   document.title = `Sala ${g.id} — Palabrazo`;
-  const lr = g.lastResult;
   $('#roomGame').hidden = !g.gameNo;
   $('#roomGame').innerHTML = `Misma sala, mismo link · <b>Partida ${g.gameNo + 1}</b>`;
-  $('#lastResult').hidden = !lr;
-  if (lr) $('#lastResult').innerHTML = `<b>Partida anterior:</b> ${lr.winners.length > 1 ? 'empate entre ' : 'ganó '}${lr.winners.map(esc).join(' y ')}<div class="muted">${lr.ranking.map((p) => `${esc(p.name)} ${p.score}`).join(' · ')}</div>`;
+  // Final scores of every game played in this room, newest first. Only for the people in it.
+  const past = g.results || [];
+  const pastHtml = past.length ? `<h3>Partidas anteriores</h3><ol>${past.slice().reverse().map((r) => `<li><span class="pno">${r.no}</span><span class="prank">${r.ranking.map((p) => `<span class="${p.win ? 'pwin' : ''}">${p.win ? '🏆 ' : ''}${esc(p.name)} <b>${p.score}</b></span>`).join('')}</span></li>`).join('')}</ol>` : '';
+  const pg = $('#pastGames');
+  pg.hidden = !pastHtml;
+  if (pg._html !== pastHtml) { pg.innerHTML = pastHtml; pg._html = pastHtml; }
   $('#lockedNote').hidden = !g.locked;
 
   $('#lobbyJoin').hidden = g.you >= 0 || g.locked || g.away;

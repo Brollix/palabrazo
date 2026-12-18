@@ -227,7 +227,7 @@ async function createRoom(players, config, host = 0) {
     config: G.normConfig(config), host,
     players: [], bag: [], bagTotal: 0, board: G.emptyBoard(), turn: 0, firstTurn: 0, round: 1,
     scoreless: 0, deadline: null, log: [], lastMove: null, lastPlaced: [], winner: null, endReason: null, next: null,
-    logSeq: 0, gameNo: 0, locked: false, away: [], lastResult: null,
+    logSeq: 0, gameNo: 0, locked: false, away: [], results: [],
   };
   for (const pl of players) game.players.push(newPlayer(pl.name));
   return game;
@@ -287,12 +287,18 @@ function joinRunning(game, pl, back) {
   else log(game, `${pl.name} ${back ? 'volvió' : 'se sumó'} para la próxima partida.`);
 }
 
+// Final scores of the room's games, oldest first. Rooms saved before the list only kept the last one.
+const MAX_RESULTS = 50;
+const pastGames = (game) => game.results || (game.lastResult ? [{ no: Math.max(1, (game.gameNo || 1) - 1), ...game.lastResult }] : []);
+
 // A finished game goes back to the room: same code, same people, same options.
 function reopen(game, p) {
-  game.lastResult = {
-    winners: (game.winners || []).map((i) => game.players[i].name),
-    ranking: game.players.map((pl) => ({ name: pl.name, score: pl.score })).sort((a, b) => b.score - a.score),
-  };
+  const won = game.winners || [];
+  game.results = [...pastGames(game), {
+    no: game.gameNo || 1,
+    ranking: game.players.map((pl, i) => ({ name: pl.name, score: pl.score, win: won.includes(i) })).sort((a, b) => b.score - a.score),
+  }].slice(-MAX_RESULTS);
+  delete game.lastResult;
   game.config = G.normConfig(game.config || {});
   game.players.forEach((pl) => Object.assign(pl, { rack: [], score: 0, ready: false }));
   Object.assign(game, {
@@ -670,7 +676,7 @@ function view(game, p, token) {
     deadlineIn: clockIn(game),
     players: game.players.map((pl) => ({ name: pl.name, score: pl.score, tiles: pl.rack.length, ready: !!pl.ready, wins: pl.wins || 0 })),
     online: game.players.map(isOnline), live: viewLive(game), liveKey: liveKey(game, token), away: !!token && game.away.some((pl) => pl.token === token),
-    gameNo: game.gameNo || 0, locked: !!game.locked, lastResult: game.lastResult || null,
+    gameNo: game.gameNo || 0, locked: !!game.locked, results: p >= 0 ? pastGames(game) : [],
     rack: p >= 0 ? game.players[p].rack : [],
     board: game.board, lastPlaced: game.lastPlaced, log: game.log.slice(-80).map((e) => viewEntry(e, token)),
     lastMove: lm ? { player: lm.player, words: lm.words, cross: lm.cross || [], unknown: lm.unknown || [], score: lm.score, upheld: !!lm.upheld } : null,
