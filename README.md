@@ -19,6 +19,10 @@ Create a room, share the link or its 4-character code, and play from any browser
 - **Rejecting a move.** When the dictionary is not strict, players can reject the last move. With two players it is immediate. With more, 2/3 of the other players have to vote for it.
 - **Rules at hand.** One button opens them over the game, along with how the current one ends.
 - **Works on phones.** Drag tiles and pinch to zoom.
+- **Powers, if the room wants them.** An option off by default. Points you score charge *maná* and experience; levels unlock stronger powers, bought with maná or won by covering a ⚡ square. Some help you (double your word, pick tiles from the bag, turn a tile into a blank), others hit a rival (freeze their turn, steal a tile, drop a rock on the board, halve their next word). A player who was just attacked gets a breather until their next turn.
+- **Sound and motion.** Tiles glide where they go, scores count up, the points of each move rise from the board and the zoom eases in. The sounds are synthesized in the browser, so there are no audio files; one switch in the menu turns them off. The motion follows the system's *reduce motion* setting.
+
+![The powers shop in the middle of a game](docs/powers.png)
 
 ![The room, where the host sets the options](docs/lobby.png)
 
