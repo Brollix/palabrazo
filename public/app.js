@@ -1508,6 +1508,9 @@ document.addEventListener('keydown', (e) => {
   if (e.ctrlKey || e.metaKey || e.altKey) return;
   const k = e.key;
   if (panelOpen() || ((k === 'Enter' || k === ' ') && e.target.closest && e.target.closest('.panel, .menu-btn, .rules-btn, .goal'))) return;
+  // a button reached with Tab presses itself
+  if ((k === 'Enter' || k === ' ') && e.target.matches && e.target.matches('button:focus-visible, a:focus-visible, select:focus-visible')) return;
+  if (k === '+' || k === '=' || k === '-') { e.preventDefault(); const h = vp.clientWidth / 2; zoomAt(Z.z * (k === '-' ? 1 / 1.5 : 1.5), h, h, true); return; }
   if (k === 'Enter') { e.preventDefault(); doPlay(); return; }
   if (k === 'Escape') { recall(); return; }
   if (k === 'Backspace') {
@@ -1516,8 +1519,25 @@ document.addEventListener('keydown', (e) => {
     if (p) { S.cursor = { r: p.r, c: p.c, dir: S.cursor ? S.cursor.dir : 'h' }; render(); }
     return;
   }
-  if (!S.cursor) return;
   const arrows = { ArrowUp: [-1, 0], ArrowDown: [1, 0], ArrowLeft: [0, -1], ArrowRight: [0, 1] };
+  if (arrows[k] && !S.cursor) {
+    // the first arrow shows the cursor in the middle of what is on screen
+    const v = vp.getBoundingClientRect();
+    const cell = document.elementFromPoint(v.left + v.width / 2, v.top + v.height / 2);
+    const el = cell && cell.closest && cell.closest('#board .cell');
+    if (!el) return;
+    e.preventDefault();
+    S.cursor = { r: +el.dataset.r, c: +el.dataset.c, dir: k === 'ArrowUp' || k === 'ArrowDown' ? 'v' : 'h' };
+    render();
+    return;
+  }
+  if (!S.cursor) return;
+  if (k === 'Delete') {
+    // takes back the tile under the cursor
+    const p = pendingAt(S.cursor.r, S.cursor.c);
+    if (p) { e.preventDefault(); S.pending = S.pending.filter((x) => x !== p); render(); }
+    return;
+  }
   if (arrows[k]) {
     e.preventDefault();
     const [dr, dc] = arrows[k];
