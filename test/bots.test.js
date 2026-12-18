@@ -69,6 +69,23 @@ test('an easy bot only plays words it knows', () => {
   for (const m of moves) assert.ok(m.words.every((w) => easy.has(w)), m.words.join());
 });
 
+test('bots use the letter squares half of the time and the word squares a quarter of the time', () => {
+  const board = boardWith('CASA', 0, -1);
+  const moves = Bot.findMoves(board, [...'EOLRTNS'], cfg, WORDS);
+  const on = (m, kinds) => m.tiles.some((t) => kinds.includes(G.premium(t.r, t.c)));
+  const seq = (...xs) => { let i = 0; return () => xs[i++ % xs.length]; };
+  // rolls: letters, words, then the aim
+  for (let i = 0; i < 20; i++) {
+    const none = Bot.chooseMove(moves, seq(0.9, 0.9, i / 20));
+    assert.ok(!on(none, ['DL', 'TL', 'DP', 'TP']));
+    const letters = Bot.chooseMove(moves, seq(0.4, 0.9, i / 20));
+    assert.ok(!on(letters, ['DP', 'TP']));
+  }
+  let used = 0;
+  for (let i = 0; i < 200; i++) if (on(Bot.chooseMove(moves), ['DP', 'TP'])) used++;
+  assert.ok(used < 100, `word squares ${used} of 200`);
+});
+
 test('a bot joins the room, the game starts with one person ready and the bot plays its turns', async () => {
   const srv = await startServer();
   try {

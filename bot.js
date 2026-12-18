@@ -104,8 +104,15 @@ function findMoves(board, rack, cfg, words, rocks = [], ms = 1500) {
 
 // The bot does not always play its best: it aims at a share of the best score, so it can be beaten.
 // Blanks are kept for when they are worth it.
+// Bots are there to fill the table, not to win: each turn they use the letter squares (L×2, L×3) only
+// half of the time and the word squares (P×2, P×3) only a quarter of the time.
+const LETTER_SQ = ['DL', 'TL'], WORD_SQ = ['DP', 'TP'];
+const lands = (m, kinds) => m.tiles.some((t) => kinds.includes(G.premium(t.r, t.c)));
 function chooseMove(moves, random = Math.random) {
   if (!moves.length) return null;
+  const letters = random() < 0.5, words = random() < 0.25;
+  const plain = moves.filter((m) => (letters || !lands(m, LETTER_SQ)) && (words || !lands(m, WORD_SQ)));
+  if (plain.length) moves = plain;
   const worth = (m) => m.score - 6 * m.tiles.filter((t) => t.b).length;
   const best = Math.max(...moves.map(worth));
   const aim = best * (0.35 + 0.45 * random());
