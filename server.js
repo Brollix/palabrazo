@@ -6,6 +6,7 @@ const fsp = fs.promises;
 const path = require('path');
 const crypto = require('crypto');
 const G = require('./public/game.js');
+const Bot = require('./bot.js');
 
 const PORT = process.env.PORT || 8080;
 const BUCKET = process.env.GCS_BUCKET || '';
@@ -206,7 +207,7 @@ function touch(token) {
   return a;
 }
 // Right after a restart nobody has polled yet, so everybody gets the benefit of the doubt.
-const isOnline = (pl) => Date.now() - (presence.has(pl.token) ? presence.get(pl.token).seen : BOOT) < ONLINE_MS;
+const isOnline = (pl) => !!pl.bot || Date.now() - (presence.has(pl.token) ? presence.get(pl.token).seen : BOOT) < ONLINE_MS;
 const onlineKey = (game) => game.players.map((pl) => Number(isOnline(pl))).join('');
 setInterval(() => {
   for (const [token, a] of presence) if (Date.now() - a.seen > 86400000) presence.delete(token);
@@ -240,7 +241,7 @@ function startGame(game) {
   game.away.push(...game.players.filter((pl) => !isOnline(pl)));
   game.players = game.players.filter(isOnline);
   game.host = game.players.indexOf(host);
-  if (game.host < 0) { game.host = 0; log(game, `Ahora ${game.players[0].name} arma la configuración.`); }
+  if (game.host < 0) { game.host = firstPerson(game); log(game, `Ahora ${game.players[game.host].name} arma la configuración.`); }
   game.gameNo = (game.gameNo || 0) + 1;
   game.bag = newBag(c, game.players.length);
   game.bagTotal = game.bag.length;
@@ -256,7 +257,8 @@ function startGame(game) {
 function maybeStart(game) {
   if (game.status !== 'lobby') return false;
   const here = game.players.filter(isOnline);
-  if (here.length < 2 || here.filter((pl) => pl.ready).length < G.readyNeeded(here.length)) return false;
+  const people = here.filter((pl) => !pl.bot);
+  if (here.length < 2 || !people.length || people.filter((pl) => pl.ready).length < G.readyNeeded(people.length, here.length)) return false;
   startGame(game);
   return true;
 }
@@ -301,7 +303,7 @@ function reopen(game, p) {
   }].slice(-MAX_RESULTS);
   delete game.lastResult;
   game.config = G.normConfig(game.config || {});
-  game.players.forEach((pl) => Object.assign(pl, { rack: [], score: 0, ready: false }));
+  game.players.forEach((pl) => Object.assign(pl, { rack: [], score: 0, ready: !!pl.bot }));
   Object.assign(game, {
     status: 'lobby', bag: [], bagTotal: 0, board: G.emptyBoard(), lastMove: null, lastPlaced: [], scoreless: 0, round: 1,
     deadline: null, winner: null, winners: null, endReason: null, host: game.host || 0, rocks: [], powerUsed: false,
@@ -698,11 +700,26 @@ function removePlayer(game, i, text) {
   log(game, text.replace('$', pl.name));
   if (game.host > i) game.host--;
   if (wasHost) {
-    game.host = 0;
-    if (game.players.length) log(game, `Ahora ${game.players[0].name} arma la configuración.`);
+    game.host = firstPerson(game);
+    if (game.players.length) log(game, `Ahora ${game.players[game.host].name} arma la configuración.`);
   }
   maybeStart(game);
 }
+// Bots: the host adds them in the room. They are always ready and play on the server.
+const BOT_NAMES = ['Rulo', 'Pocha', 'Tito', 'Chela', 'Coco', 'Nina', 'Lalo', 'Mimí', 'Toto', 'Lola', 'Pipo', 'Kuka'];
+const MAX_BOTS = 7;
+const firstPerson = (game) => Math.max(0, game.players.findIndex((pl) => !pl.bot));
+function addBot(game, p) {
+  if (p !== game.host) fail('Solo quien armó la sala puede sumar bots.');
+  if (game.players.filter((pl) => pl.bot).length >= MAX_BOTS) fail(`Hasta ${MAX_BOTS} bots por sala.`);
+  const taken = new Set([...game.players, ...game.away].map((pl) => pl.name));
+  const name = '🤖 ' + (BOT_NAMES.find((x) => !taken.has('🤖 ' + x)) || 'Bot ' + (game.players.length + 1));
+  game.players.push({ ...newPlayer(name), bot: true, ready: true });
+  game.players[p].ready = false; // so the game does not start before they finish adding
+  log(game, `${game.players[p].name} sumó a ${name}.`);
+  maybeStart(game);
+}
+
 // `rev` is the version of the options the player was looking at: nobody accepts options they have not seen.
 function setReady(game, p, body) {
   if (body.config && p === game.host) setConfig(game, p, body.config);
@@ -715,7 +732,7 @@ function setConfig(game, p, patch) {
   const next = G.normConfig({ ...game.config, ...(patch || {}) }, game.config);
   if (JSON.stringify(next) === JSON.stringify(game.config)) return;
   game.config = next;
-  game.players.forEach((pl) => (pl.ready = false));
+  game.players.forEach((pl) => (pl.ready = !!pl.bot));
   game.configRev = (game.configRev || 0) + 1;
 }
 
@@ -814,7 +831,7 @@ function view(game, p, token) {
     bag: game.bag.length, bagTotal: game.bagTotal || 100, round: game.round || 1,
     deadlineIn: clockIn(game),
     players: game.players.map((pl) => ({
-      name: pl.name, score: pl.score, tiles: pl.rack.length, ready: !!pl.ready, wins: pl.wins || 0,
+      name: pl.name, score: pl.score, tiles: pl.rack.length, ready: !!pl.ready, wins: pl.wins || 0, ...(pl.bot ? { bot: true } : {}),
       // with powers: level, maná and effects are public; which powers somebody keeps is not, only how many
       ...(c.powers && pl.fx && game.status !== 'lobby' ? { lv: G.levelFor(pl.xp, cfg(game).target), mana: pl.mana, held: pl.held.length, fx: pl.fx } : {}),
     })),
@@ -832,6 +849,54 @@ function view(game, p, token) {
       (game.config ? game.status !== 'lobby' : game.status === 'finished' || game.turn === p),
     winner: game.winner, winners: game.winners || (game.winner >= 0 ? [game.winner] : []), endReason: game.endReason || null, next: game.next,
   };
+}
+
+// ---------------------------------------------------------------- bots
+// What a bot does when it is its turn, or when there is something to vote on. It waits a moment, as a
+// person would, and only while some person is connected: a room left alone stops until they come back.
+const botTimers = new Map(); // id -> timer
+function botsGo(game) {
+  if (botTimers.has(game.id) || !botDue(game)) return;
+  botTimers.set(game.id, setTimeout(() => {
+    botTimers.delete(game.id);
+    if (!botDue(game)) return;
+    const before = JSON.stringify(game);
+    try {
+      botAct(game);
+    } catch (e) {
+      for (const k of Object.keys(game)) delete game[k];
+      Object.assign(game, JSON.parse(before));
+      console.error('bot:', e.message);
+      try { pass(game, game.turn); } catch {} // it should not get stuck
+    }
+    game.version++;
+    wake(game);
+    persist(game).catch((e) => console.error(e));
+    botsGo(game);
+  }, 1200 + crypto.randomInt(1300)));
+}
+const notVoted = (game) => game.players.findIndex((pl, i) => pl.bot && !(i in game.vote.votes) && i !== game.lastMove.player);
+function botDue(game) {
+  if (game.status !== 'playing' || !game.players.some((pl) => !pl.bot && isOnline(pl))) return false;
+  if (game.vote) return notVoted(game) >= 0;
+  return !!game.players[game.turn].bot;
+}
+// A word that is not in the dictionary: the bots reject it, when the room lets them.
+const doubtful = (game) => {
+  const lm = game.lastMove;
+  return lm && !lm.upheld && G.canReject(cfg(game)) && unknownWords(lm.words).length > 0;
+};
+function botAct(game) {
+  if (game.vote) {
+    const i = notVoted(game);
+    return castVote(game, i, unknownWords(game.lastMove.words).length > 0);
+  }
+  const p = game.turn, pl = game.players[p], c = cfg(game);
+  if (doubtful(game) && game.lastMove.player !== p) return challenge(game, p);
+  const move = Bot.chooseMove(Bot.findMoves(game.board, pl.rack, c, WORDS, c.powers ? rockKeys(game) : []));
+  if (move) return play(game, p, move.tiles);
+  if (game.bag.length >= c.rack) return exchange(game, p, pl.rack.filter((l) => l !== '?').slice(0, c.rack));
+  pass(game, p);
 }
 
 // ---------------------------------------------------------------- HTTP
@@ -902,6 +967,7 @@ async function handleApi(req, res, url) {
 
   if (req.method === 'GET' && !action) {
     if (tick(game)) { game.version++; wake(game); await persist(game); }
+    botsGo(game);
     const since = Number(url.searchParams.get('since')), online = url.searchParams.get('wait');
     if (since && online) await waitForNews(game, since, online, Number(url.searchParams.get('live')), token, res);
     if (since && since === game.version) {
@@ -952,6 +1018,7 @@ async function handleApi(req, res, url) {
       if (action === 'ready') setReady(game, p, body);
       else if (action === 'config') setConfig(game, p, body.config);
       else if (action === 'leave') removePlayer(game, p, '$ salió de la sala.');
+      else if (action === 'bot') addBot(game, p);
       else if (action === 'kick') {
         if (p !== game.host) fail('Solo quien armó la sala puede sacar jugadores.');
         const i = Number(body.player);
@@ -987,6 +1054,7 @@ async function handleApi(req, res, url) {
   game.version++;
   wake(game);
   await persist(game);
+  botsGo(game);
   return send(res, 200, { ...view(game, seat(me), me), ...extra });
 }
 

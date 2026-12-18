@@ -471,14 +471,16 @@ function renderLobby() {
     </li>`).join('') + (n < 2 ? '<li class="slot muted">Esperando que entre alguien más</li>' : '');
   const lp = $('#lobbyPlayers');
   if (lp._html !== html) { lp.innerHTML = html; lp._html = html; }
+  $('#addBotBtn').hidden = !host;
 
-  // Only connected players count.
+  // Only connected players count, and bots are always ready.
   const here = players.filter((_, i) => g.online[i]);
-  const ready = here.filter((p) => p.ready).length;
-  const need = Game.readyNeeded(here.length);
+  const people = here.filter((p) => !p.bot);
+  const ready = people.filter((p) => p.ready).length;
+  const need = Game.readyNeeded(people.length, here.length);
   $('#readyInfo').innerHTML = here.length < 2
     ? 'Hacen falta al menos 2 jugadores para arrancar.'
-    : `<div><b>${ready} de ${here.length}</b> listos · arranca cuando estén listos <b>${need}</b> (el 75%)</div><span class="meter"><i style="width:${Math.min(100, (ready / need) * 100)}%"></i></span>`;
+    : `<div><b>${ready} de ${people.length}</b> listos · arranca cuando estén listos <b>${need}</b>${people.length < here.length ? '' : ' (el 75%)'}</div><span class="meter"><i style="width:${Math.min(100, (ready / need) * 100)}%"></i></span>`;
   const rb = $('#readyBtn');
   rb.hidden = g.you < 0;
   if (me) {
@@ -580,6 +582,7 @@ $('#lobbyPlayers').addEventListener('click', async (e) => {
   const who = S.g.players[i];
   if (who && await confirmAsk(`¿Sacar a <b>${esc(who.name)}</b> de la sala?`, 'Sacar', 'danger')) act('kick', { player: i });
 });
+$('#addBotBtn').onclick = () => act('bot');
 $('#leaveRoom').onclick = async () => {
   if (!(await confirmAsk('¿Salir de la sala?', 'Salir', 'danger'))) return;
   S.leaving = true;

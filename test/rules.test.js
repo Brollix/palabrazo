@@ -55,15 +55,20 @@ test('the bag grows with the players and the target score', () => {
   assert.equal(size(1), size(2));
 });
 
-test('blanks grow with the bag, and there are none when they are off', () => {
+test('blanks are counted per player, and there are none when they are off', () => {
   const blanks = (n, b) => G.bagCounts({ ...G.DEFAULTS, target: 300, blanks: b }, n)['?'];
   assert.equal(blanks(10, 0), 0);
-  assert.ok(blanks(10, 2) > blanks(2, 2));
-  assert.ok(blanks(10, 4) > blanks(10, 2));
+  assert.equal(blanks(2, 2), 4);
+  assert.equal(blanks(3, 4), 12);
+  assert.equal(blanks(10, 4), 40);
 });
 
 test('players needed to start and votes needed to reject', () => {
-  assert.deepEqual([2, 3, 4, 5, 8, 40].map(G.readyNeeded), [2, 3, 3, 4, 6, 30]);
+  assert.deepEqual([2, 3, 4, 5, 8, 40].map((n) => G.readyNeeded(n)), [2, 3, 3, 4, 6, 30]);
+  // with bots only people count, and one person alone with bots starts when ready
+  assert.equal(G.readyNeeded(1, 3), 1);
+  assert.equal(G.readyNeeded(2, 4), 2);
+  assert.equal(G.readyNeeded(4, 6), 3);
   assert.deepEqual([2, 3, 4, 5, 6].map(G.rejectNeeded), [1, 2, 2, 3, 4]);
 });
 

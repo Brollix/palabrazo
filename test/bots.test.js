@@ -1,0 +1,111 @@
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const G = require('../public/game.js');
+const Bot = require('../bot.js');
+const { startServer, WORDS } = require('./helpers.js');
+
+const cfg = { ...G.DEFAULTS };
+const boardWith = (word, r, c) => Object.fromEntries([...word].map((l, i) => [G.key(r, c + i), { l, b: false }]));
+
+test('the bot finds first moves through the star, all valid', () => {
+  const moves = Bot.findMoves({}, [...'CASATOR'], cfg, WORDS);
+  assert.ok(moves.length > 20);
+  for (const m of moves) {
+    assert.ok(m.tiles.some((t) => t.r === 0 && t.c === 0));
+    assert.ok(G.evaluateMove({}, m.tiles, G.moveOpts(cfg)).ok);
+    assert.ok(m.words.every((w) => WORDS.has(w)));
+  }
+});
+
+test('the bot only plays words that exist, across too, and uses blanks', () => {
+  const board = boardWith('CASA', 0, -1);
+  const moves = Bot.findMoves(board, [...'EOLR?'], cfg, WORDS);
+  assert.ok(moves.length > 20);
+  for (const m of moves) {
+    const ev = G.evaluateMove(board, m.tiles, G.moveOpts(cfg));
+    assert.ok(ev.ok, ev.error);
+    assert.equal(ev.score, m.score);
+    assert.ok(ev.words.every((w) => WORDS.has(w.word)), ev.words.map((w) => w.word).join());
+  }
+  assert.ok(moves.some((m) => m.tiles.some((t) => t.b)));
+});
+
+test('the bot does not play on rocks, and has no move without tiles that fit', () => {
+  const board = boardWith('SOL', 0, 0);
+  const rocks = [];
+  for (let r = -8; r <= 8; r++) for (let c = -8; c <= 10; c++) if (!board[G.key(r, c)]) rocks.push(G.key(r, c));
+  assert.equal(Bot.findMoves(board, [...'AEIOUSR'], cfg, WORDS, rocks).length, 0);
+  assert.equal(Bot.chooseMove([]), null);
+});
+
+test('a bot joins the room, the game starts with one person ready and the bot plays its turns', async () => {
+  const srv = await startServer();
+  try {
+    const host = await srv.call('/games', null, { name: 'Ana', config: { dict: 'strict' } });
+    const act = (a, b = {}) => srv.call(`/games/${host.id}/${a}`, host.token, b);
+    let g = await act('bot');
+    assert.equal(g.players.length, 2);
+    assert.ok(g.players[1].bot && g.players[1].ready && g.players[1].name.startsWith('🤖'));
+    assert.equal(g.status, 'lobby');
+    // only the host adds bots
+    const other = await srv.call(`/games/${host.id}/join`, null, { name: 'Beto' });
+    assert.equal((await srv.call(`/games/${host.id}/bot`, other.token, {})).http, 400);
+    await srv.call(`/games/${host.id}/kick`, host.token, { player: 2 });
+    g = await act('ready', { ready: true });
+    assert.equal(g.status, 'playing');
+    // whoever starts, after a few seconds the bot has played and it is Ana's turn
+    if (g.turn === 0) g = await act('pass');
+    for (let i = 0; i < 40 && g.turn !== 0; i++) {
+      await new Promise((ok) => setTimeout(ok, 250));
+      g = await srv.call(`/games/${host.id}`, host.token);
+    }
+    assert.equal(g.turn, 0);
+    assert.ok(g.log.some((e) => /^🤖 \S+ (jugó|cambió|pasó)/.test(e.text)), g.log.map((e) => e.text).join('\n'));
+  } finally {
+    await srv.stop();
+  }
+});
+
+test('in a room that lets people reject, a bot rejects a word that is not in the dictionary', async () => {
+  const srv = await startServer();
+  try {
+    const host = await srv.call('/games', null, { name: 'Ana', config: { dict: 'warn' } });
+    const act = (a, b = {}) => srv.call(`/games/${host.id}/${a}`, host.token, b);
+    await act('bot');
+    let g = await act('ready', { ready: true });
+    for (let i = 0; i < 40 && g.turn !== 0; i++) {
+      await new Promise((ok) => setTimeout(ok, 250));
+      g = await srv.call(`/games/${host.id}`, host.token);
+    }
+    // two tiles of the rack as a made-up word, somewhere it can go
+    const [a, b] = g.rack.filter((l) => l !== '?');
+    const empty = !Object.keys(g.board).length;
+    let tiles = null;
+    if (empty) tiles = [{ r: 0, c: 0, l: a, b: false }, { r: 0, c: 1, l: b, b: false }];
+    else {
+      for (const k of Object.keys(g.board)) {
+        const [r, c] = k.split(',').map(Number);
+        for (const t of [[{ r: r - 2, c }, { r: r - 1, c }], [{ r, c: c - 2 }, { r, c: c - 1 }]]) {
+          const try1 = [{ ...t[0], l: a, b: false }, { ...t[1], l: b, b: false }];
+          const ev = G.evaluateMove(g.board, try1, G.moveOpts(g.config));
+          if (ev.ok && ev.words.some((w) => !WORDS.has(w.word))) { tiles = try1; break; }
+        }
+        if (tiles) break;
+      }
+    }
+    const ev = G.evaluateMove(g.board, tiles, G.moveOpts(g.config));
+    if (ev.words.every((w) => WORDS.has(w.word))) return; // happened to be a word
+    const before = g.players[0].score;
+    await act('play', { tiles });
+    for (let i = 0; i < 40; i++) {
+      await new Promise((ok) => setTimeout(ok, 250));
+      g = await srv.call(`/games/${host.id}`, host.token);
+      if (g.log.some((e) => /rechazó/.test(e.text))) break;
+    }
+    assert.ok(g.log.some((e) => /^🤖 \S+ rechazó/.test(e.text)), g.log.map((e) => e.text).join('\n'));
+    assert.equal(g.players[0].score, before);
+  } finally {
+    await srv.stop();
+  }
+});

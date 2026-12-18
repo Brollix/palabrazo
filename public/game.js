@@ -202,11 +202,11 @@
     const n = Math.max(2, players);
     return n * cfg.rack + cfg.target * 0.25 * n ** 0.85;
   }
-  // How many of each letter go in the bag. The blanks option is the count for every 100 tiles.
+  // How many of each letter go in the bag. The blanks option is the count for each player.
   function bagCounts(cfg, players = 2) {
     const f = bagTiles(cfg, players) / 100;
     const out = {};
-    for (const l in TILES) out[l] = l === '?' && !cfg.blanks ? 0 : Math.max(1, Math.round((l === '?' ? cfg.blanks : TILES[l][0]) * f));
+    for (const l in TILES) out[l] = l === '?' ? cfg.blanks * Math.max(2, players) : Math.max(1, Math.round(TILES[l][0] * f));
     return out;
   }
   const bagSize = (cfg, players) => Object.values(bagCounts(cfg, players)).reduce((s, n) => s + n, 0);
@@ -216,7 +216,8 @@
   // How long a game lasts if everybody uses all of their time, in seconds. 0 without a turn limit.
   const gameTime = (cfg, players) => roundsFor(cfg) * Math.max(2, players) * cfg.turnTime;
   // Ready players needed to start: 75% rounded up, at least 2.
-  const readyNeeded = (n) => Math.max(2, Math.ceil(n * 0.75));
+  // Bots are always ready and do not count: with bots, people = the connected people and all = everybody.
+  const readyNeeded = (people, all = people) => Math.min(people, Math.max(all > people ? 1 : 2, Math.ceil(people * 0.75)));
   // Votes needed to reject a move: 2/3 of the other players (n = all players, author included).
   const rejectNeeded = (n) => Math.ceil(((n - 1) * 2) / 3);
 
