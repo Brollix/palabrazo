@@ -261,6 +261,44 @@ function apply(g) {
     setTimeout(() => { S.arrive = false; $('#turnbar').classList.remove('arrive'); }, 2200);
   }
   render();
+  cues(prev, g);
+}
+
+// Sounds, and the points that rise from the board, for what changed since the last answer.
+function cues(prev, g) {
+  if (!prev || prev.id !== g.id) return;
+  const me = g.you, top = (log) => (log.length ? log[log.length - 1].id : 0);
+  if (g.log.some((e) => e.who && !e.mine && e.id > top(prev.log))) Fx.sound('chat');
+  if (prev.status !== 'playing' && g.status === 'playing') return Fx.sound('start');
+  if (prev.status === 'playing' && g.status === 'finished') {
+    const ws = g.winners && g.winners.length ? g.winners : g.winner >= 0 ? [g.winner] : [];
+    return Fx.sound(me >= 0 && !ws.includes(me) ? 'lose' : 'win', 0.3);
+  }
+  if (g.status !== 'playing') return;
+  if (g.vote && !prev.vote && g.vote.by !== me) Fx.sound('vote');
+  let wait = 0;
+  const placed = g.lastPlaced || [];
+  if (g.lastMove && placed.length && JSON.stringify(placed) !== JSON.stringify(prev.lastPlaced || [])) {
+    const p = g.lastMove.player, gain = g.players[p].score - (prev.players[p] ? prev.players[p].score : 0);
+    Fx.sound(p === me ? 'play' : 'move', 0, gain);
+    if (gain > 0) floatPts(placed, gain);
+    wait = 0.4;
+  }
+  if (me >= 0 && prev.you === me && prev.players[me]) {
+    const a = prev.players[me], b = g.players[me], fa = a.fx || {}, fb = b.fx || {};
+    if (a.lv && b.lv > a.lv) Fx.sound('level', wait + 0.3);
+    else if (b.held > (a.held || 0)) Fx.sound('gain', wait + 0.3);
+    if ((fb.frozen && !fa.frozen) || (fb.tax && !fa.tax)) Fx.sound('hit');
+  }
+  if (g.turn === me && !(prev.status === 'playing' && prev.turn === prev.you)) Fx.sound('turn', wait);
+}
+function floatPts(cells, n) {
+  const v = vp.getBoundingClientRect();
+  const rs = cells.map(([r, c]) => cellEl(r, c)).filter(Boolean).map((el) => el.getBoundingClientRect());
+  if (!rs.length || !v.width || S.section !== 'game') return;
+  const x = rs.reduce((sum, r) => sum + r.left + r.width / 2, 0) / rs.length;
+  const y = Math.min(...rs.map((r) => r.top));
+  Fx.float('+' + n, clamp(x, v.left + 30, v.right - 30), clamp(y, v.top + 30, v.bottom - 30));
 }
 
 // What this player is doing, for the others to see: squares with tiles (never which ones), swapping, writing.
@@ -591,7 +629,14 @@ function renderPanel() {
 }
 $('#menuBtn').onclick = () => openPanel(!panelOpen());
 $('#panelClose').onclick = $('#panelShade').onclick = () => openPanel(false);
-panel.addEventListener('click', (e) => { if (e.target.closest('.btn')) openPanel(false); });
+panel.addEventListener('click', (e) => { if (e.target.closest('.btn') && !e.target.closest('#soundBtn')) openPanel(false); });
+function renderSound() {
+  const on = Fx.soundOn();
+  $('#soundBtn').textContent = on ? '🔊 Sonido: sí' : '🔇 Sonido: no';
+  $('#soundBtn').setAttribute('aria-pressed', String(on));
+}
+renderSound();
+$('#soundBtn').onclick = () => { Fx.setSound(!Fx.soundOn()); renderSound(); };
 $('#goal').onclick = () => openRules(true, 'goal');
 document.addEventListener('keydown', (e) => {
   if (e.key !== 'Escape' || !panelOpen() || modalOpen()) return;
@@ -714,6 +759,8 @@ function tickClock() {
   const left = Math.max(0, Math.ceil((S.deadlineAt - Date.now()) / 1000));
   el.textContent = `⏱ ${Math.floor(left / 60)}:${String(left % 60).padStart(2, '0')}`;
   el.classList.toggle('low', left <= 15);
+  if (left !== S.tickLeft && left > 0 && left <= 10 && myTurn()) Fx.sound('tick');
+  S.tickLeft = left;
 }
 setInterval(tickClock, 250);
 
@@ -850,12 +897,13 @@ function renderRack() {
   const used = new Set(S.pending.map((p) => p.tid));
   const tiles = S.rack.filter((t) => !used.has(t.id));
   rack.style.setProperty('--r', Math.max(7, g.config.rack));
-  rack.innerHTML = tiles.length
+  const html = tiles.length
     ? tiles.map((t) => {
         const cls = S.exch ? (S.exch.has(t.id) ? 'exch' : '') : S.sel === t.id ? 'sel' : '';
         return tileHTML(t.l, false, cls, `data-tid="${t.id}"`);
       }).join('')
     : `<span class="empty">${S.pending.length ? 'Todas tus fichas están en el tablero' : 'Sin fichas'}</span>`;
+  if (rack._html !== html) { rack.innerHTML = html; rack._html = html; }
 }
 
 const badText = (bad) => `${bad.map((w) => `<b class="w-bad">${esc(w)}</b>`).join(', ')} no está${bad.length > 1 ? 'n' : ''} en el diccionario`;
@@ -942,6 +990,7 @@ function renderTurn() {
     pl.innerHTML = list; pl._html = list;
     pl.scrollLeft = scrollLeft; pl.scrollTop = scrollTop;
   }
+  countScores();
   pl.classList.toggle('live', g.status === 'playing');
   // With a crowd the list has a fixed height, so it scrolls itself to whoever is playing.
   pl.classList.toggle('many', ps.length > 6);
@@ -1075,12 +1124,71 @@ function render() {
   if (rulesOpen() && hasGoal() === $('#rulesTabs').hidden) rulesTab('how'); // the game started or ended meanwhile
   if (S.g.status === 'lobby') return renderLobby();
   if (G && G.t === 'tile' && G.started) return; // redrawn when the tile is dropped
+  const before = tileRects();
   renderTurn();
   renderBoard();
   renderRack();
   renderPreview();
   renderControls();
   renderSide();
+  glide(before);
+}
+
+// Scores count up (or down) to their new value instead of jumping.
+const counts = new Map(); // player index -> { v: number on screen, to }
+let countKey = '';
+function countScores() {
+  const g = S.g, key = g.id + ':' + (g.gameNo || 0);
+  if (countKey !== key) { counts.clear(); countKey = key; }
+  g.players.forEach((p, i) => {
+    let c = counts.get(i);
+    if (!c) counts.set(i, (c = { v: p.score, to: p.score }));
+    if (c.to === p.score) return;
+    c.to = p.score;
+    if (Fx.still()) c.v = p.score; else Fx.run(countStep);
+  });
+  showCounts();
+}
+function showCounts() {
+  const els = $('#players').children;
+  counts.forEach((c, i) => { const el = els[i] && els[i].querySelector('.score'); if (el) el.textContent = Math.round(c.v); });
+}
+function countStep(dt) {
+  let busy = false;
+  counts.forEach((c) => {
+    if (c.v === c.to) return;
+    c.v += (c.to - c.v) * Fx.ease(dt, 4);
+    if (Math.abs(c.to - c.v) < 0.5) c.v = c.to; else busy = true;
+  });
+  showCounts();
+  return busy;
+}
+
+// My tiles glide to wherever they moved (rack, board, back), and the ones just out of the bag grow in.
+const myTiles = () => document.querySelectorAll('#board .tile[data-tid], #rack .tile[data-tid]');
+const myTile = (tid) => document.querySelector(`#board .tile[data-tid="${tid}"], #rack .tile[data-tid="${tid}"]`);
+const seenTiles = new Set();
+function tileRects() {
+  const m = new Map();
+  for (const el of myTiles()) {
+    const rect = el.getBoundingClientRect();
+    if (rect.width) m.set(+el.dataset.tid, { rect, board: !!el.closest('#board') });
+  }
+  if (S.flyFrom) { m.set(S.flyFrom.tid, { rect: S.flyFrom.rect, board: false }); S.flyFrom = null; }
+  return m;
+}
+function glide(before) {
+  let fresh = 0;
+  for (const el of myTiles()) {
+    const tid = +el.dataset.tid, was = before.get(tid);
+    if (!seenTiles.has(tid)) { seenTiles.add(tid); if (!was && el.closest('#rack')) Fx.pop(el, 60 * fresh++); continue; }
+    if (!was) continue;
+    const now = el.getBoundingClientRect(), a = was.rect;
+    const moved = Math.hypot(a.left + a.width / 2 - now.left - now.width / 2, a.top + a.height / 2 - now.top - now.height / 2) > 3 || Math.abs(a.width - now.width) > 2;
+    if (!moved || Fx.flying(tid)) continue;
+    const onBoard = !!el.closest('#board');
+    Fx.fly(tid, a, () => myTile(tid), onBoard ? () => Fx.sound('place') : was.board ? () => Fx.sound('back') : null);
+  }
 }
 
 // ---------------------------------------------------------------- board zoom and pan
@@ -1090,14 +1198,37 @@ const Z = { z: 1, x: 0, y: 0, size: 0 };
 // Fully zoomed out shows the whole area with tiles plus its margin; fully zoomed in, about 5 cells.
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const zmax = () => Math.max(1.5, (B ? B.n : 15) / 5.5);
+// Z is where the view is going; V is what is on screen, and with anim it glides there a bit every frame.
+const V = { z: 1, x: 0, y: 0 };
+let gliding = false;
+function drawZoom() {
+  boardEl.style.transform = V.z === 1 && !V.x && !V.y ? '' : `translate(${V.x}px, ${V.y}px) scale(${V.z})`;
+}
+function zoomStep(dt) {
+  if (!gliding) return false;
+  const k = Fx.ease(dt, 14);
+  V.z += (Z.z - V.z) * k; V.x += (Z.x - V.x) * k; V.y += (Z.y - V.y) * k;
+  const done = Math.abs(Z.z - V.z) < 0.002 && Math.abs(Z.x - V.x) < 0.4 && Math.abs(Z.y - V.y) < 0.4;
+  if (done) { V.z = Z.z; V.x = Z.x; V.y = Z.y; gliding = false; }
+  drawZoom();
+  return !done;
+}
 function applyZoom(anim) {
   const s = vp.clientWidth || 1;
   Z.z = clamp(Z.z, 1, zmax());
   Z.x = clamp(Z.x, s - s * Z.z, 0);
   Z.y = clamp(Z.y, s - s * Z.z, 0);
-  boardEl.style.transition = anim ? 'transform .2s ease-out' : '';
-  boardEl.style.transform = Z.z === 1 ? '' : `translate(${Z.x}px, ${Z.y}px) scale(${Z.z})`;
   vp.classList.toggle('zoomed', Z.z > 1);
+  if (anim && !Fx.still()) { gliding = true; Fx.run(zoomStep); return; }
+  gliding = false;
+  V.z = Z.z; V.x = Z.x; V.y = Z.y;
+  drawZoom();
+}
+// Stops a glide where it is, so a drag or a pinch starts from what the player sees.
+function holdZoom() {
+  if (!gliding) return;
+  gliding = false;
+  Z.z = V.z; Z.x = V.x; Z.y = V.y;
 }
 function zoomAt(z, px, py, anim) {
   z = clamp(z, 1, zmax());
@@ -1141,7 +1272,7 @@ vp.addEventListener('wheel', (e) => {
   e.preventDefault();
   const r = vp.getBoundingClientRect();
   const dy = e.deltaMode === 1 ? e.deltaY * 16 : e.deltaY;
-  zoomAt(Z.z * Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.002)), e.clientX - r.left, e.clientY - r.top);
+  zoomAt(Z.z * Math.exp(-dy * (e.ctrlKey ? 0.01 : 0.002)), e.clientX - r.left, e.clientY - r.top, true);
 }, { passive: false });
 
 document.querySelector('.zoom').addEventListener('click', (e) => {
@@ -1163,6 +1294,7 @@ const muted = () => performance.now() < quietUntil;
 const dist = (a, b) => Math.hypot(a.x - b.x, a.y - b.y);
 function vpPoint(x, y) { const r = vp.getBoundingClientRect(); return { x: x - r.left, y: y - r.top }; }
 function startPinch() {
+  holdZoom();
   const [a, b] = [...ptrs.values()];
   const c = vpPoint((a.x + b.x) / 2, (a.y + b.y) / 2);
   G = { t: 'pinch', d0: dist(a, b) || 1, z0: Z.z, bx: (c.x - Z.x) / Z.z, by: (c.y - Z.y) / Z.z };
@@ -1184,7 +1316,7 @@ document.addEventListener('pointerdown', (e) => {
   if (tileEl && canEdit() && !S.exch) {
     G = { t: 'tile', ...p, tid: +tileEl.dataset.tid, src: tileEl, started: false };
     if (e.pointerType === 'mouse') e.preventDefault();
-  } else if (inVp) G = { t: 'pan', ...p, ox: Z.x, oy: Z.y, moved: false };
+  } else if (inVp) { holdZoom(); G = { t: 'pan', ...p, ox: Z.x, oy: Z.y, moved: false }; }
   else G = null;
 });
 
@@ -1250,6 +1382,7 @@ function startDrag() {
   document.body.append(ghost);
   G.off = G.touch ? size * 0.8 : 0; // with a finger, the tile floats above it so it stays visible
   G.src.classList.add('dragging');
+  Fx.sound('lift');
   return true;
 }
 function dropTarget(x, y) {
@@ -1276,7 +1409,7 @@ function moveDrag(x, y) {
   G.target = t;
 }
 function finishDrag(drop) {
-  if (ghost) ghost.remove();
+  if (ghost) { S.flyFrom = { tid: G.tid, rect: ghost.getBoundingClientRect() }; ghost.remove(); }
   ghost = null;
   document.querySelectorAll('.cell.drop').forEach((c) => c.classList.remove('drop'));
   $('#rackWrap').classList.remove('over');
@@ -1352,6 +1485,7 @@ $('#rack').addEventListener('click', (e) => {
   if (S.exch) { S.exch.has(id) ? S.exch.delete(id) : S.exch.add(id); render(); return; }
   if (!canEdit()) return;
   S.sel = S.sel === id ? null : id;
+  if (S.sel) Fx.sound('lift');
   render();
 });
 
@@ -1512,6 +1646,7 @@ async function powerFlow() {
 }
 async function usePowerNow(body) {
   const res = await act('power', body);
+  if (res) Fx.sound('power');
   if (res && res.powers && res.powers.offer) offerFlow();
 }
 async function offerFlow() {
@@ -1534,6 +1669,7 @@ async function act(name, body) {
     return res;
   } catch (e) {
     toast(e.message);
+    Fx.sound('error');
     return null;
   } finally {
     S.busy = false;
@@ -1544,9 +1680,9 @@ async function act(name, body) {
 async function doPlay() {
   if (!myTurn() || !S.pending.length) return;
   const ev = Game.evaluateMove(S.g.board, S.pending, moveOpts());
-  if (!ev.ok) return toast(ev.error);
+  if (!ev.ok) { Fx.sound('error'); return toast(ev.error); }
   const bad = badWords(ev), mode = dictMode();
-  if (bad.length && mode === 'strict') return toast(`${bad.join(', ')} no está${bad.length > 1 ? 'n' : ''} en el diccionario.`);
+  if (bad.length && mode === 'strict') return Fx.sound('error'), toast(`${bad.join(', ')} no está${bad.length > 1 ? 'n' : ''} en el diccionario.`);
   if (bad.length) {
     const ok = await modal(`${badText(bad)}. ¿La jugás igual? Te la pueden rechazar.`,
       [{ label: 'Revisar', value: false }, { label: `Jugar igual · ${ev.score} pts`, value: true, cls: 'primary' }]);
@@ -1577,6 +1713,7 @@ $('#controls').addEventListener('click', async (e) => {
   else if (a === 'recall') recall();
   else if (a === 'shuffle') {
     for (let i = S.rack.length - 1; i > 0; i--) { const j = Math.floor(Math.random() * (i + 1)); [S.rack[i], S.rack[j]] = [S.rack[j], S.rack[i]]; }
+    Fx.sound('shuffle');
     render();
   } else if (a === 'exchange') { S.pending = []; S.sel = null; S.exch = new Set(); render(); }
   else if (a === 'exchCancel') { S.exch = null; render(); }
@@ -1586,7 +1723,7 @@ $('#controls').addEventListener('click', async (e) => {
   else if (a === 'exchOk') {
     const letters = S.rack.filter((t) => S.exch.has(t.id)).map((t) => t.l);
     const res = await act('exchange', { letters });
-    if (res) { S.exch = null; render(); }
+    if (res) { S.exch = null; Fx.sound('shuffle'); render(); }
   } else if (a === 'pass') {
     if (await confirmAsk('¿Pasar el turno sin jugar?', 'Pasar')) act('pass');
   } else if (a === 'challenge') {
