@@ -1478,6 +1478,17 @@ $('#board').addEventListener('click', async (e) => {
   render();
 });
 
+// Right click on a tile placed this turn (not played yet) sends it back to the rack.
+$('#board').addEventListener('contextmenu', (e) => {
+  const cell = e.target.closest('.cell');
+  const p = cell && pendingAt(+cell.dataset.r, +cell.dataset.c);
+  if (!p) return; // anywhere else, the usual menu
+  e.preventDefault();
+  if (!canEdit() || S.exch || muted()) return;
+  S.pending = S.pending.filter((x) => x !== p);
+  render();
+});
+
 $('#rack').addEventListener('click', (e) => {
   const t = e.target.closest('.tile');
   if (!t || !S.g || S.g.you < 0 || muted()) return;
