@@ -26,9 +26,10 @@ test('only the host configures and kicks, and changing the options clears the re
   assert.equal(g.config.rack, 9);
   assert.equal(g.config.target, 300);
   assert.ok(g.players.every((p) => !p.ready));
-  // turns last 45 s, 1 min or 2 min: 30 s is no longer an option
+  // turns last 1 or 2 min: 30 s and 45 s are no longer options
   assert.equal((await room.act(0, 'config', { config: { turnTime: 120 } })).config.turnTime, 120);
   assert.equal((await room.act(0, 'config', { config: { turnTime: 30 } })).config.turnTime, 120, 'an option that does not exist is ignored');
+  assert.equal((await room.act(0, 'config', { config: { turnTime: 45 } })).config.turnTime, 120);
   // options and mark can come together
   await room.act(1, 'ready', { ready: true });
   g = await room.act(0, 'ready', { ready: true, config: { rack: 5 } });
